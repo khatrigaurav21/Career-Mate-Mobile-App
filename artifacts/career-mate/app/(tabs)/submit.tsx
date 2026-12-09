@@ -171,6 +171,22 @@ export default function SubmitJob() {
           </Text>
         </View>
 
+        <Pressable
+          onPress={() => router.push('/chat' as never)}
+          accessibilityRole="button"
+          accessibilityLabel="Chat with Trozi. Let Trozi walk you through the application."
+          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, backgroundColor: colors.accent, borderWidth: 1, borderColor: colors.primary, opacity: pressed ? 0.85 : 1 })}
+        >
+          <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' }}>
+            <Feather name="message-circle" size={20} color={colors.primaryForeground} />
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[type.titleCard, { color: colors.navy }]}>Chat with Trozi</Text>
+            <Text style={[type.labelCaption, { color: colors.accentForeground }]}>New: Trozi walks you through it, step by step</Text>
+          </View>
+          <Feather name="chevron-right" size={18} color={colors.accentForeground} />
+        </Pressable>
+
         <View style={{ backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 22, padding: 16, gap: 12 }}>
           {file ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
