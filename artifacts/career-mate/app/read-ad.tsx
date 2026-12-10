@@ -24,7 +24,7 @@ export default function ReadAd() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const { session, hydrated } = useAuth();
-  const { url } = useLocalSearchParams<{ url?: string }>();
+  const { url, chat: fromChat } = useLocalSearchParams<{ url?: string; chat?: string }>();
   const webView = useRef<WebView>(null);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -57,7 +57,10 @@ export default function ReadAd() {
       // may have clicked to inside the browser.
       const evaluated = await api.evaluateCaptured(result.ad.text, safeUrl ?? result.ad.url);
       void queryClient.invalidateQueries({ queryKey: ['pipeline'] });
-      router.replace(`/job/${evaluated.job_id}`);
+      // Opened from the chat: go back to that conversation with the job, so it
+      // carries on from the score. Otherwise show the result screen as before.
+      if (fromChat === '1') router.dismissTo({ pathname: '/chat', params: { job: evaluated.job_id } } as never);
+      else router.replace(`/job/${evaluated.job_id}`);
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'We could not evaluate that job.');
       setBusy(false);

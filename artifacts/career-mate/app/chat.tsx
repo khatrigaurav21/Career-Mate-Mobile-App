@@ -2,41 +2,60 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as WebBrowser from 'expo-web-browser';
-import { Redirect, router } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { Feather } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
-import { api, blockedJobSite, isFallbackToPaste, isReadOnPhone } from '@/lib/api';
-import type { CvContent, JobDetail, WorkRightsVerdict } from '@/lib/api';
+import { api, blockedJobSite, getDocumentUrl, isFallbackToPaste, isReadOnPhone } from '@/lib/api';
+import type { ApplicationAnswer, CvContent, JobDetail, LetterContent, WorkRightsVerdict } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { useColors } from '@/hooks/useColors';
 import { type } from '@/constants/typography';
 import { TroziMark } from '@/components/TroziMark';
 import { ScoreRing } from '@/components/ScoreRing';
-import { CvPreview } from '@/components/DocumentPreview';
+import { CvPreview, LetterPreview } from '@/components/DocumentPreview';
 import { useReducedMotion } from '@/components/ui';
 import { MIN_AD_TEXT, readEntry } from '@/lib/jobEntry';
 
 // Trozi as a conversation. The steps are a fixed script, on purpose: the
 // work-rights check must never be skipped, so the model is not choosing what to
-// do next. Every step calls the same API as the screens (assess, build the CV);
-// the chat only asks, shows its work, and waits for a tap before each big step.
-// Slice 1 covers: ask for the job, assess it, offer and build the CV.
+// do next. Every step calls the same API as the screens; the chat only asks,
+// shows its work, and waits for a tap before each big step.
+//
+// The script: ask for the job -> assess (score card) -> CV -> cover letter ->
+// application questions -> the package -> mark as applied -> interview prep.
 
-type Chip = { key: string; label: string; primary?: boolean };
+// keep: the chip does something (a download) without moving the conversation on,
+// so the buttons stay put.
+type Chip = { key: string; label: string; primary?: boolean; keep?: boolean };
+type Pack = { cv: boolean; letter: boolean; answers: number };
 type Msg =
   | { id: number; from: 'agent' | 'user'; kind: 'text'; text: string }
   | { id: number; from: 'agent'; kind: 'working'; label: string }
   | { id: number; from: 'agent'; kind: 'score'; job: JobDetail }
   | { id: number; from: 'agent'; kind: 'cv'; content: CvContent }
+  | { id: number; from: 'agent'; kind: 'letter'; content: LetterContent }
+  | { id: number; from: 'agent'; kind: 'answer'; answer: ApplicationAnswer }
+  | { id: number; from: 'agent'; kind: 'package'; pack: Pack }
   | { id: number; from: 'agent'; kind: 'chips'; chips: Chip[] };
 
 // Omit<Msg, 'id'> would collapse the union, so take 'id' off each member.
 type NewMsg = Msg extends infer M ? (M extends { id: number } ? Omit<M, 'id'> : never) : never;
 
-type Phase = 'ask' | 'evaluating' | 'offerCv' | 'buildingCv' | 'cvDone';
+// ask: waiting for a job. question: waiting for an application question.
+// busy: Trozi is working. idle: waiting for a tap on the buttons.
+type Phase = 'ask' | 'question' | 'busy' | 'idle';
+
+type Progress = {
+  id: string;
+  cvUrl: string | null;
+  letterUrl: string | null;
+  answers: number;
+  questionsDone: boolean;
+  applied: boolean;
+};
 
 const VERDICT_HEADLINE: Record<WorkRightsVerdict, string> = {
   eligible: 'Yes, you can take this job',
@@ -44,6 +63,8 @@ const VERDICT_HEADLINE: Record<WorkRightsVerdict, string> = {
   not_eligible: 'Not allowed on your visa',
   unknown: 'Set your work rights to check',
 };
+
+const verdictOf = (job: JobDetail) => (job.work_rights?.verdict ?? job.work_rights_verdict ?? 'unknown') as WorkRightsVerdict;
 
 export default function Chat() {
   const { session, hydrated } = useAuth();
@@ -55,13 +76,16 @@ function ChatBody() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
+  // Set when the in-app reader hands a Seek/Indeed job back to this chat.
+  const { job: resumeJob } = useLocalSearchParams<{ job?: string }>();
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [phase, setPhase] = useState<Phase>('ask');
   const [draft, setDraft] = useState('');
   const idRef = useRef(0);
   const scrollRef = useRef<ScrollView>(null);
-  const jobRef = useRef<{ id: string; detail: JobDetail | null; pdfUrl: string | null } | null>(null);
+  const progress = useRef<Progress | null>(null);
   const started = useRef(false);
+  const resumed = useRef<string | null>(null);
 
   const add = useCallback((m: NewMsg) => {
     const id = ++idRef.current;
@@ -71,13 +95,7 @@ function ChatBody() {
   const remove = useCallback((id: number) => setMsgs((prev) => prev.filter((m) => m.id !== id)), []);
   const clearChips = useCallback(() => setMsgs((prev) => prev.filter((m) => m.kind !== 'chips')), []);
   const say = useCallback((text: string) => add({ from: 'agent', kind: 'text', text }), [add]);
-
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    say('Hi, I’m Trozi. What job are you applying for?');
-    setTimeout(() => say('Paste the link, or the text of the ad, and I’ll check it against your CV and your visa.'), 450);
-  }, [say]);
+  const chips = useCallback((list: Chip[]) => { add({ from: 'agent', kind: 'chips', chips: list }); setPhase('idle'); }, [add]);
 
   // Keep the newest message in view.
   useEffect(() => {
@@ -85,11 +103,102 @@ function ChatBody() {
     return () => clearTimeout(t);
   }, [msgs]);
 
+  const refreshJob = useCallback((id: string) => {
+    void queryClient.invalidateQueries({ queryKey: ['job', id] });
+    void queryClient.invalidateQueries({ queryKey: ['pipeline'] });
+  }, [queryClient]);
+
+  // What to offer next, from what is already done: CV, then letter, then
+  // application questions, then the package.
+  const offerNext = useCallback(() => {
+    const p = progress.current;
+    if (!p) return;
+    if (!p.cvUrl) {
+      chips([{ key: 'cv', label: 'Yes, build my CV', primary: true }, { key: 'next', label: 'Not now' }]);
+    } else if (!p.letterUrl) {
+      say('Want me to write the cover letter too?');
+      chips([
+        { key: 'letter', label: 'Write my cover letter', primary: true },
+        { key: 'dl-cv', label: 'Download CV', keep: true },
+        { key: 'stronger-cv', label: 'Make the CV stronger', keep: true },
+        { key: 'skip-letter', label: 'Skip the letter' },
+      ]);
+    } else if (!p.questionsDone) {
+      say('Does the application form have any questions you’d like help with, like “Why do you want this job?”');
+      chips([{ key: 'q-yes', label: 'Yes, I have one', primary: true }, { key: 'q-no', label: 'No, that’s all' }]);
+    } else {
+      wrapUp();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chips, say]);
+
+  const wrapUp = useCallback(() => {
+    const p = progress.current;
+    if (!p) return;
+    say('That’s everything for this one. Here’s your package:');
+    add({ from: 'agent', kind: 'package', pack: { cv: !!p.cvUrl, letter: !!p.letterUrl, answers: p.answers } });
+    if (p.applied) {
+      say('It’s marked as applied in your tracker. Come back when you get an interview and I’ll prepare you.');
+      chips([{ key: 'prep', label: 'Interview prep', primary: true }, { key: 'next', label: 'Check another job' }]);
+    } else {
+      say('Apply when you’re ready, then tell me and I’ll track it. If you get an interview, come back and I’ll prepare you.');
+      chips([
+        { key: 'apply', label: 'Open the application', primary: true },
+        { key: 'applied', label: 'I’ve applied' },
+        ...(p.cvUrl ? [{ key: 'dl-cv', label: 'Download CV', keep: true }] : []),
+        ...(p.letterUrl ? [{ key: 'dl-letter', label: 'Download letter', keep: true }] : []),
+        { key: 'prep', label: 'Interview prep' },
+        { key: 'next', label: 'Check another job' },
+      ]);
+    }
+  }, [add, chips, say]);
+
+  const present = useCallback(
+    (detail: JobDetail) => {
+      const cvUrl = getDocumentUrl(detail, 'cv');
+      const letterUrl = getDocumentUrl(detail, 'cover');
+      progress.current = { id: detail.job_id, cvUrl, letterUrl, answers: 0, questionsDone: false, applied: detail.status !== 'evaluated' };
+      queryClient.setQueryData(['job', detail.job_id], detail);
+      void queryClient.invalidateQueries({ queryKey: ['pipeline'] });
+      say(`Done. Here’s what I found for ${detail.title || 'this role'}${detail.company ? ` at ${detail.company}` : ''}.`);
+      add({ from: 'agent', kind: 'score', job: detail });
+      say('I’ve saved it to your tracker.');
+      if (verdictOf(detail) === 'not_eligible' && !cvUrl) {
+        say('This one isn’t open to your visa. I can still build a CV if you want it for reference.');
+        chips([{ key: 'cv', label: 'Build it anyway' }, { key: 'next', label: 'Check another job', primary: true }]);
+      } else {
+        if (!cvUrl) say('Want me to build a CV tailored to this job?');
+        offerNext();
+      }
+    },
+    [add, chips, offerNext, say, queryClient],
+  );
+
   const askAgain = useCallback(() => {
-    jobRef.current = null;
+    progress.current = null;
     setPhase('ask');
     say('Paste the next job link or ad whenever you’re ready.');
   }, [say]);
+
+  // First message, or carrying on with a job handed back from the reader.
+  useEffect(() => {
+    if (resumeJob) {
+      if (resumed.current === resumeJob) return;
+      resumed.current = resumeJob;
+      started.current = true;
+      setPhase('busy');
+      const working = add({ from: 'agent', kind: 'working', label: 'Got the ad. Checking it against your CV and your visa.' });
+      void api.getJob(resumeJob).then(
+        (detail) => { remove(working); present(detail); },
+        () => { remove(working); say('I couldn’t open that job. Paste the link or ad again.'); setPhase('ask'); },
+      );
+      return;
+    }
+    if (started.current) return;
+    started.current = true;
+    say('Hi, I’m Trozi. What job are you applying for?');
+    setTimeout(() => say('Paste the link, or the text of the ad, and I’ll check it against your CV and your visa.'), 450);
+  }, [resumeJob, add, remove, say, present]);
 
   const assess = useCallback(
     async (raw: string) => {
@@ -102,40 +211,24 @@ function ChatBody() {
         return;
       }
       if (read.kind === 'link' && blockedJobSite(read.url)) {
-        say(`${blockedJobSite(read.url)} doesn’t let apps read its ads, so I’ll open it here for you. Tap “Use this ad” when you can see it.`);
-        router.push({ pathname: '/read-ad', params: { url: read.url } });
+        say(`${blockedJobSite(read.url)} doesn’t let apps read its ads, so I’ll open it here for you. Tap “Use this ad” when you can see it, and I’ll carry on.`);
+        router.push({ pathname: '/read-ad', params: { url: read.url, chat: '1' } });
         return;
       }
 
-      setPhase('evaluating');
+      setPhase('busy');
       const working = add({ from: 'agent', kind: 'working', label: 'Reading the ad and checking it against your CV and your visa. This can take a minute or two.' });
       try {
-        const result =
-          read.kind === 'link' ? await api.evaluateUrl(read.url) : await api.evaluateText(read.kind === 'text' ? read.text : '');
+        const result = read.kind === 'link' ? await api.evaluateUrl(read.url) : await api.evaluateText(read.kind === 'text' ? read.text : '');
         const detail = await api.getJob(result.job_id);
-        jobRef.current = { id: result.job_id, detail, pdfUrl: null };
-        void queryClient.invalidateQueries({ queryKey: ['pipeline'] });
-        queryClient.setQueryData(['job', result.job_id], detail);
         remove(working);
-
-        const verdict = (detail.work_rights?.verdict ?? detail.work_rights_verdict ?? 'unknown') as WorkRightsVerdict;
-        say(`Done. Here’s what I found for ${detail.title || 'this role'}${detail.company ? ` at ${detail.company}` : ''}.`);
-        add({ from: 'agent', kind: 'score', job: detail });
-        say('I’ve saved it to your tracker.');
-        setPhase('offerCv');
-        if (verdict === 'not_eligible') {
-          say('This one isn’t open to your visa. I can still build a CV if you want it for reference.');
-          add({ from: 'agent', kind: 'chips', chips: [{ key: 'cv', label: 'Build it anyway' }, { key: 'next', label: 'Check another job', primary: true }] });
-        } else {
-          say('Want me to build a CV tailored to this job?');
-          add({ from: 'agent', kind: 'chips', chips: [{ key: 'cv', label: 'Yes, build my CV', primary: true }, { key: 'next', label: 'Not now' }] });
-        }
+        present(detail);
       } catch (error) {
         remove(working);
         if (read.kind === 'link' && isReadOnPhone(error)) {
           say('That site blocks my server, but your phone can read it. Opening it here.');
           setPhase('ask');
-          router.push({ pathname: '/read-ad', params: { url: read.url } });
+          router.push({ pathname: '/read-ad', params: { url: read.url, chat: '1' } });
           return;
         }
         setPhase('ask');
@@ -146,75 +239,136 @@ function ChatBody() {
         say(error instanceof Error ? `I couldn’t check that one: ${error.message}` : 'I couldn’t check that one. Try again, or paste the ad’s text.');
       }
     },
-    [add, remove, say, queryClient],
+    [add, remove, say, present],
   );
 
   const buildCv = useCallback(async () => {
-    const job = jobRef.current;
-    if (!job) return;
-    setPhase('buildingCv');
+    const p = progress.current;
+    if (!p) return;
+    setPhase('busy');
     const working = add({ from: 'agent', kind: 'working', label: 'Building your CV. Picking your strongest matches, writing the draft, then laying it out. About a minute.' });
     try {
-      const made = await api.generateCv(job.id);
-      const { content } = await api.getCv(job.id);
-      job.pdfUrl = made.pdf_url;
-      void queryClient.invalidateQueries({ queryKey: ['job', job.id] });
-      void queryClient.invalidateQueries({ queryKey: ['cv', job.id] });
+      const made = await api.generateCv(p.id);
+      const { content } = await api.getCv(p.id);
+      p.cvUrl = made.pdf_url;
+      refreshJob(p.id);
       remove(working);
       say('Your CV is ready. Have a read:');
       add({ from: 'agent', kind: 'cv', content });
       if (made.warnings?.length) say(`One thing to check: ${made.warnings[0]}`);
-      say('Happy with it? I can also suggest points that would make it stronger.');
-      add({
-        from: 'agent',
-        kind: 'chips',
-        chips: [
-          { key: 'download', label: 'Download CV', primary: true },
-          { key: 'stronger', label: 'Make it stronger' },
-          { key: 'next', label: 'Check another job' },
-        ],
-      });
-      setPhase('cvDone');
+      offerNext();
     } catch (error) {
       remove(working);
       say(error instanceof Error ? `I couldn’t build the CV: ${error.message}` : 'I couldn’t build the CV just now.');
-      add({ from: 'agent', kind: 'chips', chips: [{ key: 'cv', label: 'Try again', primary: true }, { key: 'next', label: 'Check another job' }] });
-      setPhase('offerCv');
+      chips([{ key: 'cv', label: 'Try again', primary: true }, { key: 'next', label: 'Check another job' }]);
     }
-  }, [add, remove, say, queryClient]);
+  }, [add, chips, offerNext, refreshJob, remove, say]);
+
+  const buildLetter = useCallback(async () => {
+    const p = progress.current;
+    if (!p) return;
+    setPhase('busy');
+    const working = add({ from: 'agent', kind: 'working', label: 'Writing your cover letter from your CV and what this job asks for. About a minute.' });
+    try {
+      const made = await api.generateCoverLetter(p.id);
+      const { content } = await api.getCoverLetter(p.id);
+      p.letterUrl = made.pdf_url;
+      refreshJob(p.id);
+      remove(working);
+      say('Your cover letter is ready. Have a read:');
+      add({ from: 'agent', kind: 'letter', content });
+      if (made.warnings?.length) say(`One thing to check: ${made.warnings[0]}`);
+      chips([
+        { key: 'continue', label: 'Looks good, continue', primary: true },
+        { key: 'dl-letter', label: 'Download letter', keep: true },
+        { key: 'stronger-letter', label: 'Make it stronger', keep: true },
+      ]);
+    } catch (error) {
+      remove(working);
+      say(error instanceof Error ? `I couldn’t write the letter: ${error.message}` : 'I couldn’t write the letter just now.');
+      chips([{ key: 'letter', label: 'Try again', primary: true }, { key: 'skip-letter', label: 'Skip the letter' }]);
+    }
+  }, [add, chips, refreshJob, remove, say]);
+
+  const draftQuestion = useCallback(
+    async (question: string) => {
+      const p = progress.current;
+      if (!p) return;
+      add({ from: 'user', kind: 'text', text: question.length > 240 ? `${question.slice(0, 237)}…` : question });
+      setPhase('busy');
+      const working = add({ from: 'agent', kind: 'working', label: 'Drafting an answer from your CV, so it only claims what you can back up.' });
+      try {
+        const { answer } = await api.draftAnswer(p.id, question);
+        p.answers += 1;
+        remove(working);
+        add({ from: 'agent', kind: 'answer', answer });
+        chips([{ key: 'q-yes', label: 'Another question', primary: true }, { key: 'q-no', label: 'That’s all' }]);
+      } catch (error) {
+        remove(working);
+        say(error instanceof Error ? `I couldn’t draft that: ${error.message}` : 'I couldn’t draft that answer. Try the question again.');
+        setPhase('question');
+      }
+    },
+    [add, chips, remove, say],
+  );
 
   const onChip = useCallback(
     (chip: Chip) => {
+      const p = progress.current;
+      const openPdf = (url: string | null) => {
+        if (url) void WebBrowser.openBrowserAsync(url).catch(() => Linking.openURL(url));
+      };
+      if (chip.keep) {
+        if (chip.key === 'dl-cv') openPdf(p?.cvUrl ?? null);
+        else if (chip.key === 'dl-letter') openPdf(p?.letterUrl ?? null);
+        else if (chip.key === 'stronger-cv' && p) router.push(`/job/${p.id}/cv` as never);
+        else if (chip.key === 'stronger-letter' && p) router.push(`/job/${p.id}/letter` as never);
+        return;
+      }
       clearChips();
       add({ from: 'user', kind: 'text', text: chip.label });
-      const job = jobRef.current;
-      if (chip.key === 'cv') void buildCv();
-      else if (chip.key === 'next') askAgain();
-      else if (chip.key === 'download' && job?.pdfUrl) {
-        void WebBrowser.openBrowserAsync(job.pdfUrl).catch(() => Linking.openURL(job.pdfUrl as string));
-        say('Opening your CV. Save it from there.');
-        add({ from: 'agent', kind: 'chips', chips: [{ key: 'stronger', label: 'Make it stronger' }, { key: 'next', label: 'Check another job', primary: true }] });
-      } else if (chip.key === 'stronger' && job) {
-        say('Opening the points that would make it stronger.');
-        router.push(`/job/${job.id}/cv` as never);
-        add({ from: 'agent', kind: 'chips', chips: [{ key: 'download', label: 'Download CV', primary: true }, { key: 'next', label: 'Check another job' }] });
+      switch (chip.key) {
+        case 'cv': void buildCv(); break;
+        case 'letter': void buildLetter(); break;
+        case 'skip-letter':
+          say('No problem, we’ll leave the letter. Does the application form have any questions you’d like help with?');
+          chips([{ key: 'q-yes', label: 'Yes, I have one', primary: true }, { key: 'q-no', label: 'No, that’s all' }]);
+          break;
+        case 'continue': offerNext(); break;
+        case 'q-yes': say('Paste the question and I’ll draft an answer.'); setPhase('question'); break;
+        case 'q-no': if (p) p.questionsDone = true; wrapUp(); break;
+        case 'apply': if (p) router.push(`/job/${p.id}/apply` as never); chips([{ key: 'applied', label: 'I’ve applied', primary: true }, { key: 'next', label: 'Check another job' }]); break;
+        case 'applied':
+          if (p) {
+            setPhase('busy');
+            void api.setJobStatus(p.id, 'applied').then(
+              () => { p.applied = true; refreshJob(p.id); say('Marked as applied in your tracker. Good luck. If you get an interview, come back and I’ll prepare you.'); chips([{ key: 'prep', label: 'Interview prep', primary: true }, { key: 'next', label: 'Check another job' }]); },
+              () => { say('I couldn’t update the tracker just now. You can set it from the job’s page.'); chips([{ key: 'next', label: 'Check another job', primary: true }]); },
+            );
+          }
+          break;
+        case 'prep':
+          if (p) router.push(`/prep/${p.id}` as never);
+          chips([{ key: 'next', label: 'Check another job', primary: true }]);
+          break;
+        case 'next': askAgain(); break;
       }
     },
-    [add, askAgain, buildCv, clearChips, say],
+    [add, askAgain, buildCv, buildLetter, chips, clearChips, offerNext, refreshJob, say, wrapUp],
   );
 
   const send = () => {
     const value = draft.trim();
-    if (!value || phase !== 'ask') return;
-    setDraft('');
-    void assess(value);
+    if (!value) return;
+    if (phase === 'ask') { setDraft(''); void assess(value); }
+    else if (phase === 'question') { setDraft(''); void draftQuestion(value); }
   };
   const paste = async () => {
     const copied = (await Clipboard.getStringAsync()).trim();
     if (copied) setDraft(copied);
   };
 
-  const canType = phase === 'ask';
+  const canType = phase === 'ask' || phase === 'question';
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -242,7 +396,7 @@ function ChatBody() {
             value={draft}
             onChangeText={setDraft}
             editable={canType}
-            placeholder={canType ? 'Paste a job link or the ad…' : 'Trozi is working…'}
+            placeholder={phase === 'ask' ? 'Paste a job link or the ad…' : phase === 'question' ? 'Paste the application question…' : phase === 'busy' ? 'Trozi is working…' : 'Tap an option above'}
             placeholderTextColor={colors.mutedForeground}
             multiline
             autoCapitalize="none"
@@ -283,6 +437,9 @@ function Bubble({ msg, onChip }: { msg: Msg; onChip: (chip: Chip) => void }) {
 
   if (msg.kind === 'score') return <ScoreCard job={msg.job} />;
   if (msg.kind === 'cv') return <CvCard content={msg.content} />;
+  if (msg.kind === 'letter') return <LetterCard content={msg.content} />;
+  if (msg.kind === 'answer') return <AnswerCard answer={msg.answer} />;
+  if (msg.kind === 'package') return <PackageCard pack={msg.pack} />;
 
   if (msg.kind === 'working') {
     return (
@@ -306,7 +463,7 @@ function Bubble({ msg, onChip }: { msg: Msg; onChip: (chip: Chip) => void }) {
 
 function ScoreCard({ job }: { job: JobDetail }) {
   const colors = useColors();
-  const verdict = (job.work_rights?.verdict ?? job.work_rights_verdict ?? 'unknown') as WorkRightsVerdict;
+  const verdict = verdictOf(job);
   const score = typeof job.score === 'number' ? job.score : null;
   const ring = verdict === 'eligible' ? colors.success : verdict === 'check' ? colors.warning : verdict === 'not_eligible' ? colors.destructive : colors.primary;
   return (
@@ -321,30 +478,84 @@ function ScoreCard({ job }: { job: JobDetail }) {
   );
 }
 
-// The CV as a card that opens a short way and expands to the whole thing.
-function CvCard({ content }: { content: CvContent }) {
+// A document as a card that opens a short way and expands to the whole thing.
+function DocCard({ title, subtitle, excerpt, full, openLabel }: { title: string; subtitle?: string; excerpt: string; full: React.ReactNode; openLabel: string }) {
   const colors = useColors();
   const [open, setOpen] = useState(false);
   if (open) {
     return (
       <View style={{ gap: 8 }}>
-        <CvPreview content={content} />
+        {full}
         <Pressable onPress={() => setOpen(false)} accessibilityRole="button" hitSlop={8} style={{ minHeight: 44, justifyContent: 'center' }}>
           <Text style={[type.bodySemibold, { color: colors.primary }]}>Show less</Text>
         </Pressable>
       </View>
     );
   }
-  const firstJob = content.experience?.[0];
   return (
     <View style={{ gap: 8, padding: 16, borderRadius: 20, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }}>
-      <Text style={[type.headlineSm, { color: colors.navy }]}>{content.name}</Text>
-      {content.headline ? <Text style={[type.bodySemibold, { color: colors.teal }]}>{content.headline}</Text> : null}
-      {content.summary ? <Text style={[type.bodyMd, { color: colors.foreground }]} numberOfLines={5}>{content.summary}</Text> : null}
-      {firstJob ? <Text style={[type.labelCaption, { color: colors.mutedForeground }]}>{[firstJob.title, firstJob.company].filter(Boolean).join(', ')} and {Math.max(0, (content.experience?.length ?? 1) - 1)} more roles</Text> : null}
+      <Text style={[type.headlineSm, { color: colors.navy }]}>{title}</Text>
+      {subtitle ? <Text style={[type.bodySemibold, { color: colors.teal }]}>{subtitle}</Text> : null}
+      <Text style={[type.bodyMd, { color: colors.foreground }]} numberOfLines={5}>{excerpt}</Text>
       <Pressable onPress={() => setOpen(true)} accessibilityRole="button" hitSlop={8} style={{ minHeight: 44, justifyContent: 'center' }}>
-        <Text style={[type.bodySemibold, { color: colors.primary }]}>Read the full CV</Text>
+        <Text style={[type.bodySemibold, { color: colors.primary }]}>{openLabel}</Text>
       </Pressable>
+    </View>
+  );
+}
+
+function CvCard({ content }: { content: CvContent }) {
+  return <DocCard title={content.name ?? 'Your CV'} subtitle={content.headline} excerpt={content.summary ?? ''} full={<CvPreview content={content} />} openLabel="Read the full CV" />;
+}
+
+function LetterCard({ content }: { content: LetterContent }) {
+  return (
+    <DocCard
+      title="Cover letter"
+      excerpt={[content.opening, content.profile_intro].filter(Boolean).join(' ')}
+      full={<LetterPreview content={content} />}
+      openLabel="Read the full letter"
+    />
+  );
+}
+
+function AnswerCard({ answer }: { answer: ApplicationAnswer }) {
+  const colors = useColors();
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    await Clipboard.setStringAsync(answer.answer);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+  return (
+    <View style={{ gap: 10, padding: 16, borderRadius: 20, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }}>
+      <Text style={[type.labelCaption, { color: colors.mutedForeground }]}>{answer.word_count} words</Text>
+      <Text style={[type.bodyMd, { color: colors.foreground }]} selectable>{answer.answer}</Text>
+      {answer.note ? <Text style={[type.labelCaption, { color: colors.mutedForeground }]}>{answer.note}</Text> : null}
+      {answer.warnings?.length ? <Text style={[type.labelCaption, { color: colors.warning }]}>Check this: {answer.warnings[0]}</Text> : null}
+      <Pressable onPress={() => void copy()} accessibilityRole="button" accessibilityLabel="Copy the answer" hitSlop={8} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Feather name={copied ? 'check' : 'copy'} size={16} color={colors.primary} />
+        <Text style={[type.bodySemibold, { color: colors.primary }]}>{copied ? 'Copied' : 'Copy answer'}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function PackageCard({ pack }: { pack: Pack }) {
+  const colors = useColors();
+  const rows: { label: string; done: boolean }[] = [
+    { label: 'Tailored CV', done: pack.cv },
+    { label: 'Cover letter', done: pack.letter },
+    { label: pack.answers ? `${pack.answers} application answer${pack.answers === 1 ? '' : 's'}` : 'Application answers', done: pack.answers > 0 },
+  ];
+  return (
+    <View style={{ gap: 10, padding: 16, borderRadius: 20, backgroundColor: colors.successSoft, borderWidth: 1, borderColor: colors.success }}>
+      {rows.map((r) => (
+        <View key={r.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Feather name={r.done ? 'check-circle' : 'minus-circle'} size={18} color={r.done ? colors.success : colors.mutedForeground} />
+          <Text style={[type.bodySemibold, { color: r.done ? colors.navy : colors.mutedForeground }]}>{r.label}</Text>
+        </View>
+      ))}
     </View>
   );
 }
