@@ -51,6 +51,8 @@ export default function SubmitJob() {
   const [searchInstead, setSearchInstead] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  // The chat is the main way in; the paste-a-link form stays one tap away.
+  const [showForm, setShowForm] = useState(false);
   const pipeline = useQuery({ queryKey: ['pipeline'], queryFn: api.getPipeline, enabled: !!session });
   const recent = (pipeline.data?.jobs ?? []).slice(0, 3);
   const workRights = (profile?.preferences?.work_rights as WorkRights | undefined) ?? null;
@@ -64,6 +66,7 @@ export default function SubmitJob() {
   useEffect(() => {
     if (!shareId || (!sharedUrl && !sharedText)) return;
     setEntry(sharedUrl ?? sharedText ?? '');
+    setShowForm(true);
     setFile(null);
     setSearchInstead(false);
     setError('');
@@ -165,9 +168,9 @@ export default function SubmitJob() {
       >
         <View style={{ gap: 8 }}>
           <SectionEyebrow>Check a job</SectionEyebrow>
-          <Text style={[type.headlineLg, { color: colors.navy }]}>Paste a job link or the ad.</Text>
+          <Text style={[type.headlineLg, { color: colors.navy }]}>Tell Trozi about the job.</Text>
           <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>
-            LinkedIn, Seek, Indeed or a company site. We’ll check it against your CV in about a minute.
+            Trozi checks it against your CV and work rights, then builds your CV, cover letter and answers, step by step.
           </Text>
         </View>
 
@@ -182,11 +185,18 @@ export default function SubmitJob() {
           </View>
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={[type.titleCard, { color: colors.navy }]}>Chat with Trozi</Text>
-            <Text style={[type.labelCaption, { color: colors.accentForeground }]}>New: Trozi walks you through it, step by step</Text>
+            <Text style={[type.labelCaption, { color: colors.accentForeground }]}>Paste a link or the ad and Trozi takes it from there</Text>
           </View>
           <Feather name="chevron-right" size={18} color={colors.accentForeground} />
         </Pressable>
 
+        {!showForm && (
+          <Pressable onPress={() => setShowForm(true)} accessibilityRole="button" hitSlop={8} style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center' }}>
+            <Text style={[type.bodySemibold, { color: colors.primary }]}>Use the form instead</Text>
+          </Pressable>
+        )}
+
+        {showForm && <>
         <View style={{ backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 22, padding: 16, gap: 12 }}>
           {file ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -254,6 +264,7 @@ export default function SubmitJob() {
         <Button onPress={() => void submit()} loading={loading} disabled={!ready} icon={blockedSite && !searchInstead && !file ? 'smartphone' : 'check'} style={{ minHeight: 52, borderRadius: 16 }}>
           {blockedSite && !searchInstead && !file ? 'Open the ad' : 'Check this job'}
         </Button>
+        </>}
 
         {recent.length > 0 && (
           <View style={{ gap: 10, marginTop: 8 }}>
