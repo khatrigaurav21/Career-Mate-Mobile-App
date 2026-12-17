@@ -5,7 +5,7 @@ import { setErrorReportingUser } from '@/lib/errorReporting';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SESSION_KEY } from '@/lib/config';
-import { api, isApiError, Profile, Session, setSessionRefresher, setTokenGetter, setUnauthorizedHandler, withExpiry } from '@/lib/api';
+import { advanceLoginGeneration, api, currentLoginGeneration, isApiError, Profile, Session, setSessionRefresher, setTokenGetter, setUnauthorizedHandler, withExpiry } from '@/lib/api';
 
 type AuthContextValue = {
   session: Session | null;
@@ -87,6 +87,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = async () => {
+    // First, so anything still running for this login is dropped when it lands.
+    advanceLoginGeneration();
     stopRetrying();
     setProfileUnreachable(false);
     applySessionToken(null);
@@ -100,13 +102,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await clearSession();
   };
 
-  const refreshProfile = async (token?: string | null) => {
+  // Loads the profile for the login that asked. If that login has ended by the
+  // time the answer arrives (success, 404 or failure), the answer is dropped
+  // and the current login's profile is left alone.
+  const loadProfile = async (generation: number, token?: string | null) => {
     try {
       const nextProfile = await api.getProfile(token);
+      if (generation !== currentLoginGeneration()) return null;
       setProfile(nextProfile);
       setProfileChecked(true);
       return nextProfile;
     } catch (error) {
+      if (generation !== currentLoginGeneration()) return null;
       if (error instanceof Error && 'status' in error && (error as { status: number }).status === 404) {
         setProfile(null);
         setProfileChecked(true);
@@ -116,16 +123,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const refreshProfile = () => loadProfile(currentLoginGeneration());
+
   // Loads the profile for a restored session. Only the server saying the
   // session is over signs anyone out (the API client does that on a 401);
   // anything else — offline, timeout, server waking up — keeps the session
-  // and tries again, backing off to every 30s.
-  const loadProfileOrRetry = async (token?: string) => {
+  // and tries again, backing off to every 30s. Everything here belongs to the
+  // login (generation) that started it: once that login has ended it does not
+  // sign anyone out, touch the retry timer or schedule another try.
+  const loadProfileOrRetry = async (generation: number, token?: string) => {
+    if (generation !== currentLoginGeneration()) return;
     try {
-      await refreshProfile(token);
+      await loadProfile(generation, token);
+      if (generation !== currentLoginGeneration()) return;
       stopRetrying();
       setProfileUnreachable(false);
     } catch (error) {
+      if (generation !== currentLoginGeneration()) return;
       if (isApiError(error) && error.status === 401) {
         await signOut();
         return;
@@ -134,19 +148,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfileUnreachable(true);
       const delay = retryDelay.current;
       retryDelay.current = Math.min(delay * 2, MAX_RETRY_MS);
-      retryTimer.current = setTimeout(() => void loadProfileOrRetry(), delay);
+      retryTimer.current = setTimeout(() => void loadProfileOrRetry(generation), delay);
     }
   };
 
   const retryProfile = () => {
     stopRetrying();
-    void loadProfileOrRetry();
+    void loadProfileOrRetry(currentLoginGeneration());
   };
 
   const signIn = async (nextSession: Session) => {
+    // A new login: drop the old one's work and its pending profile retry.
+    const generation = advanceLoginGeneration();
+    stopRetrying();
+    setProfileUnreachable(false);
     const timed = withExpiry(nextSession);
     await adoptSession(timed);
-    await refreshProfile(timed.access_token);
+    // A late storage write must not start a profile load for a login that has since ended.
+    if (generation !== currentLoginGeneration()) return;
+    await loadProfile(generation, timed.access_token);
   };
 
   // Renews the session with its refresh token. Resolves to the new access
@@ -158,10 +178,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       async () => {
         const current = sessionRef.current;
         if (!current?.refresh_token) return null;
+        const generation = currentLoginGeneration();
         try {
           const renewed = withExpiry(await api.refreshSession(current.refresh_token));
-          // Signed out while the refresh was in flight: don't resurrect it.
-          if (sessionRef.current?.refresh_token !== current.refresh_token) return null;
+          // Signed out (or replaced by another login) while the refresh was in
+          // flight: don't resurrect it.
+          if (generation !== currentLoginGeneration() || sessionRef.current?.refresh_token !== current.refresh_token) return null;
           await adoptSession(renewed);
           return renewed.access_token;
         } catch (error) {
@@ -181,10 +203,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    // Restoring is a login of its own: it takes a generation before reading
+    // storage, so a sign-in or sign-out that happens while the read is slow
+    // wins and the restored (older) session is ignored.
+    const generation = advanceLoginGeneration();
     readSession()
       .then(async (stored) => {
         if (!active) return;
-        if (!stored) {
+        if (generation !== currentLoginGeneration() || !stored) {
           setHydrated(true);
           return;
         }
@@ -195,13 +221,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         sessionRef.current = restored;
         setSession(restored);
         try {
-          await loadProfileOrRetry(restored.access_token);
+          await loadProfileOrRetry(generation, restored.access_token);
         } finally {
           if (active) setHydrated(true);
         }
       })
       .catch(async () => {
-        await signOut();
+        if (generation === currentLoginGeneration()) await signOut();
         if (active) setHydrated(true);
       });
     return () => {
