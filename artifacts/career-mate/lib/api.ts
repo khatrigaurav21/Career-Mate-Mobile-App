@@ -225,8 +225,36 @@ export function setUnauthorizedHandler(handler: () => void) {
 type SessionRefresher = () => Promise<string | null>;
 let sessionRefresher: SessionRefresher | null = null;
 let expiresAtGetter: (() => number | null) | null = null;
-let refreshInFlight: Promise<string | null> | null = null;
+let refreshInFlight: { generation: number; promise: Promise<string | null> } | null = null;
 const REFRESH_MARGIN_MS = 60_000;
+
+// Which login the app is on. It moves on at every sign-in, sign-out and app
+// restore, and stays put when a token is only renewed. A request remembers the
+// generation it started in; if the generation has moved by the time an answer
+// arrives, the answer belongs to someone who is no longer signed in, so it is
+// dropped instead of being retried, shown or used to sign the next person out.
+let loginGeneration = 0;
+
+export function advanceLoginGeneration(): number {
+  loginGeneration += 1;
+  return loginGeneration;
+}
+
+export function currentLoginGeneration(): number {
+  return loginGeneration;
+}
+
+/** Thrown when a signed-in request finishes after the login it belonged to has ended. */
+export class StaleLoginError extends Error {
+  constructor() {
+    super('Your sign-in changed while this was running. Please try again.');
+    this.name = 'StaleLoginError';
+  }
+}
+
+export function isStaleLogin(error: unknown): error is StaleLoginError {
+  return error instanceof StaleLoginError;
+}
 
 export function setSessionRefresher(refresher: SessionRefresher, getExpiresAt: () => number | null) {
   sessionRefresher = refresher;
@@ -235,13 +263,18 @@ export function setSessionRefresher(refresher: SessionRefresher, getExpiresAt: (
 
 // Supabase refresh tokens are single-use: refreshing twice in parallel would
 // spend the same token twice, which Supabase can treat as theft and revoke
-// the whole session. So every caller shares one refresh at a time.
+// the whole session. So every caller in the same login shares one refresh at a
+// time. A caller from a different login never joins another login's refresh.
 function refreshSessionOnce(): Promise<string | null> {
   if (!sessionRefresher) return Promise.resolve(null);
-  refreshInFlight ??= sessionRefresher().finally(() => {
-    refreshInFlight = null;
+  const generation = loginGeneration;
+  if (refreshInFlight && refreshInFlight.generation === generation) return refreshInFlight.promise;
+  const promise: Promise<string | null> = sessionRefresher().finally(() => {
+    // Only clear our own entry: a newer login may have started its own refresh.
+    if (refreshInFlight?.promise === promise) refreshInFlight = null;
   });
-  return refreshInFlight;
+  refreshInFlight = { generation, promise };
+  return promise;
 }
 
 export class ApiError extends Error {
@@ -287,23 +320,53 @@ async function request<T>(
         body && !(body instanceof FormData) ? JSON.stringify(body) : (body as BodyInit),
     });
 
+  // The login this request belongs to is fixed together with the token it
+  // sends. Sign-in and refresh calls carry no identity and are never stale.
+  const generation = loginGeneration;
   let authToken = token ?? tokenGetter?.() ?? null;
-  // Renew just before expiry rather than waiting for a 401.
-  if (authToken && !token && !skipAuthRefresh) {
-    const expiresAt = expiresAtGetter?.();
-    if (expiresAt && expiresAt - Date.now() < REFRESH_MARGIN_MS) {
-      authToken = (await refreshSessionOnce()) ?? authToken;
+  const bound = authToken !== null && !skipAuthRefresh;
+  const ensureCurrent = () => {
+    if (bound && generation !== loginGeneration) throw new StaleLoginError();
+  };
+  let response: Awaited<ReturnType<typeof send>>;
+  let text: string;
+  try {
+    // Renew just before expiry rather than waiting for a 401.
+    if (authToken && !token && !skipAuthRefresh) {
+      const expiresAt = expiresAtGetter?.();
+      if (expiresAt && expiresAt - Date.now() < REFRESH_MARGIN_MS) {
+        authToken = (await refreshSessionOnce()) ?? authToken;
+        ensureCurrent();
+      }
     }
+    response = await send(authToken);
+    ensureCurrent();
+    if (response.status === 401 && authToken && !skipAuthRefresh) {
+      // Another request in this same login may already have renewed the session;
+      // use that token rather than spending the refresh token again. A different
+      // token from a different login is caught by ensureCurrent, never used here.
+      const current = tokenGetter?.() ?? null;
+      const fresh = current && current !== authToken ? current : await refreshSessionOnce();
+      ensureCurrent();
+      if (fresh) {
+        response = await send(fresh);
+        ensureCurrent();
+      }
+    }
+    text = await response.text();
+    ensureCurrent();
+  } catch (error) {
+    // A wait that fails (offline, timeout, a refresh that errors) after the
+    // login has changed belongs to someone no longer signed in, so say so
+    // distinctly rather than surfacing their network error. If the login is
+    // still the same, the original error goes through untouched. This catch
+    // deliberately stops before the unauthorized handler and the final
+    // ApiError: signOut() moves the generation on, and a genuine 401 must
+    // reach the caller as a 401, not as a stale error.
+    if (isStaleLogin(error)) throw error;
+    ensureCurrent();
+    throw error;
   }
-  let response = await send(authToken);
-  if (response.status === 401 && authToken && !skipAuthRefresh) {
-    // Another request may already have renewed the session; use that token
-    // rather than spending the refresh token again.
-    const current = tokenGetter?.() ?? null;
-    const fresh = current && current !== authToken ? current : await refreshSessionOnce();
-    if (fresh) response = await send(fresh);
-  }
-  const text = await response.text();
   let data: Record<string, unknown> = {};
   if (text) {
     try {
