@@ -29,13 +29,23 @@ const MAX_RETRY_MS = 30000;
 // Keep writes and deletes in login order, even across provider remounts.
 // Each caller sees its own failure. A failed save must not block a later delete.
 let pendingStorage = Promise.resolve();
+let restoreAllowed = true;
 function queueSessionChange(change: () => Promise<void>) {
-  pendingStorage = pendingStorage.then(change, change);
-  return pendingStorage;
+  const result = pendingStorage.then(change);
+  pendingStorage = result.then(
+    () => { restoreAllowed = true; },
+    () => {
+      // A failed delete may leave a signed-out login on disk. A failed save
+      // leaves the last successful storage decision in effect.
+      if (change === clearSession) restoreAllowed = false;
+    },
+  );
+  return result;
 }
 
 async function readSession() {
   await pendingStorage;
+  if (!restoreAllowed) return null;
   return Platform.OS === 'web'
     ? AsyncStorage.getItem(SESSION_KEY)
     : SecureStore.getItemAsync(SESSION_KEY);
@@ -122,6 +132,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfileChecked(true);
       return nextProfile;
     } catch (error) {
+      // A current 401 already advanced the generation via signOut. Stale
+      // responses instead arrive as StaleLoginError from the API client.
+      if (isApiError(error) && error.status === 401) throw error;
       if (generation !== currentLoginGeneration()) return null;
       if (error instanceof Error && 'status' in error && (error as { status: number }).status === 404) {
         setProfile(null);

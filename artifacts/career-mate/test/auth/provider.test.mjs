@@ -191,6 +191,48 @@ describe('a late storage write', () => {
     assert.ok(profileCall(restarted, next));
   });
 
+  test('a failed save does not poison a later restore of the valid login', async () => {
+    const saved = fakeSession('A');
+    const writeGate = gate();
+    const env = mountAuth({ stored: saved, writeGate });
+    await flush();
+    writeGate.promise = writeGate.promise.then(() => { throw new Error('save failed'); });
+    const signing = assert.rejects(env.value().signIn(fakeSession('A')), /save failed/);
+    writeGate.open();
+    await signing;
+    const restored = env.remount();
+    await flush();
+    assert.equal(restored.value.session?.access_token, saved.access_token);
+    assert.equal(JSON.parse(env.store.value).access_token, saved.access_token);
+  });
+
+  test('a genuine profile 401 rejects sign-in even when sign-out advances the login', async () => {
+    const env = mountAuth();
+    await flush();
+    const next = fakeSession('A', { refresh_token: null });
+    const rejected = assert.rejects(env.value().signIn(next), e => e.status === 401);
+    await flush();
+    reply(profileCall(env, next), 401, { error: 'expired' });
+    await rejected;
+    await flush();
+    assert.equal(env.value().session, null);
+  });
+
+  test('a failed delete cannot restore a signed-out session on provider remount', async () => {
+    const deleteGate = gate();
+    const env = mountAuth({ stored: fakeSession('A'), deleteGate });
+    await flush();
+    deleteGate.promise = deleteGate.promise.then(() => { throw new Error('delete failed'); });
+    const leaving = assert.rejects(env.value().signOut(), /delete failed/);
+    deleteGate.open();
+    await leaving;
+    const restored = env.remount();
+    await flush();
+    assert.equal(restored.value.session, null);
+    assert.equal(restored.value.hydrated, true);
+    assert.equal(env.fetch.to('/profile').length, 1);
+  });
+
   test('a failed save reports the error but still allows sign-out to clear storage', async () => {
     const writeGate = gate();
     const env = mountAuth({ stored: fakeSession('A'), writeGate });

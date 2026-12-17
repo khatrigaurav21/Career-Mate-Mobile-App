@@ -246,7 +246,11 @@ export function mountAuth({ stored = null, readGate = null, writeGate = null, de
   );
 
   const provider = mount(authModule.AuthProvider, { children: null });
-  return { provider, value: () => provider.value, fetch, timers, api, mod, store, queryClient };
+  function remount() {
+    provider.unmount();
+    return mount(authModule.AuthProvider, { children: null });
+  }
+  return { provider, remount, value: () => provider.value, fetch, timers, api, mod, store, queryClient };
 }
 
 let counter = 0;
