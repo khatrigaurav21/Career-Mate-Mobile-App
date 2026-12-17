@@ -26,7 +26,16 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 const FIRST_RETRY_MS = 3000;
 const MAX_RETRY_MS = 30000;
 
+// Keep writes and deletes in login order, even across provider remounts.
+// Each caller sees its own failure. A failed save must not block a later delete.
+let pendingStorage = Promise.resolve();
+function queueSessionChange(change: () => Promise<void>) {
+  pendingStorage = pendingStorage.then(change, change);
+  return pendingStorage;
+}
+
 async function readSession() {
+  await pendingStorage;
   return Platform.OS === 'web'
     ? AsyncStorage.getItem(SESSION_KEY)
     : SecureStore.getItemAsync(SESSION_KEY);
@@ -77,7 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     applySessionToken(next);
     sessionRef.current = next;
     setSession(next);
-    await writeSession(JSON.stringify(next));
+    await queueSessionChange(() => writeSession(JSON.stringify(next)));
   };
 
   const stopRetrying = () => {
@@ -99,7 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Cached pipeline/job data isn't keyed by user, so drop it or the next
     // person to sign in on this device could briefly see the previous one's.
     queryClient.clear();
-    await clearSession();
+    await queueSessionChange(clearSession);
   };
 
   // Loads the profile for the login that asked. If that login has ended by the

@@ -157,12 +157,50 @@ describe('a late storage write', () => {
     await flush();
     const signing = env.value().signIn(fakeSession('B')); // waits on the storage write
     await flush();
-    await env.value().signOut();
+    const leaving = env.value().signOut();
+    await flush();
     writeGate.open();
-    await signing;
+    await Promise.all([signing, leaving]);
     await flush();
     assert.equal(env.fetch.to('/profile').length, 0);
     assert.equal(env.value().session, null);
+    assert.equal(env.store.value, null);
+    const restarted = mountAuth({ stored: JSON.parse(env.store.value) });
+    await flush();
+    assert.equal(restarted.value().session, null);
+    assert.equal(restarted.fetch.to('/profile').length, 0);
+  });
+
+  test('a delayed delete cannot erase the next login on restart', async () => {
+    const deleteGate = gate();
+    const env = mountAuth({ stored: fakeSession('A'), deleteGate });
+    await flush();
+    const leaving = env.value().signOut();
+    await flush();
+    const next = fakeSession('B');
+    const signing = env.value().signIn(next);
+    await flush();
+    deleteGate.open();
+    await leaving;
+    await flush();
+    reply(profileCall(env, next), 200, fakeProfile('B'));
+    await signing;
+    const restarted = mountAuth({ stored: JSON.parse(env.store.value) });
+    await flush();
+    assert.equal(restarted.value().session?.access_token, next.access_token);
+    assert.ok(profileCall(restarted, next));
+  });
+
+  test('a failed save reports the error but still allows sign-out to clear storage', async () => {
+    const writeGate = gate();
+    const env = mountAuth({ stored: fakeSession('A'), writeGate });
+    await flush();
+    writeGate.promise = writeGate.promise.then(() => { throw new Error('save failed'); });
+    const signing = assert.rejects(env.value().signIn(fakeSession('B')), /save failed/);
+    const leaving = env.value().signOut();
+    writeGate.open();
+    await Promise.all([signing, leaving]);
+    assert.equal(env.store.value, null);
   });
 });
 

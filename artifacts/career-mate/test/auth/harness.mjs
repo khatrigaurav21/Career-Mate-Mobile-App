@@ -206,7 +206,7 @@ function makeReactRuntime() {
  * The real AuthProvider on top of the real api module, with fake storage.
  * `store.value` is what is "saved on the phone"; gates hold storage reads or writes back.
  */
-export function mountAuth({ stored = null, readGate = null, writeGate = null } = {}) {
+export function mountAuth({ stored = null, readGate = null, writeGate = null, deleteGate = null } = {}) {
   const fetch = makeFetch();
   const timers = makeTimers();
   const { mod, api } = loadApi({ fetch, timers });
@@ -223,7 +223,10 @@ export function mountAuth({ stored = null, readGate = null, writeGate = null } =
       store.value = value;
       store.writes += 1;
     },
-    deleteItemAsync: async () => { store.value = null; },
+    deleteItemAsync: async () => {
+      if (deleteGate) await deleteGate.promise;
+      store.value = null;
+    },
   };
   const queryClient = { clearCount: 0, clear() { this.clearCount += 1; } };
 
