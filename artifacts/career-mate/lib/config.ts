@@ -10,6 +10,7 @@ export const TERMS_URL = 'https://trozi.app/terms';
 export const SESSION_KEY = 'career_mate_session';
 
 export const reportLabels: Record<string, string> = {
+  T: 'Target role fit',
   A: 'Role snapshot',
   B: 'Requirement match',
   C: 'Positioning strategy',

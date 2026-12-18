@@ -14,6 +14,7 @@ export default function FitStep() {
     <JobGate>
       {(job, id) => {
         const score = typeof job.score === 'number' ? job.score : null;
+        const [target, evidence] = job.report?.T?.split('\n') ?? [];
         const line =
           score === null ? 'We’re still processing this role.' : score >= 4 ? 'A strong match worth pursuing.' : score >= 2.8 ? 'There’s a real overlap, with some gaps to work on.' : 'This one is a stretch on your current CV.';
         return (
@@ -25,9 +26,9 @@ export default function FitStep() {
           >
             <View style={{ alignItems: 'center', gap: 16, paddingVertical: 12 }}>
               <ScoreRing score={score} size={200} mutedColor={colors.mutedForeground} />
-              <Text style={[type.headlineSm, { color: colors.navy, textAlign: 'center' }]}>{line}</Text>
+              <Text style={[type.headlineSm, { color: colors.navy, textAlign: 'center' }]}>{target ?? line}</Text>
               <Text style={[type.bodyMd, { color: colors.mutedForeground, textAlign: 'center', maxWidth: 300 }]}>
-                This is our judgment of your CV against the ad, not a guarantee.
+                {evidence ?? 'This is our judgment of your CV against the ad, not a guarantee.'}
               </Text>
             </View>
           </StepScreen>

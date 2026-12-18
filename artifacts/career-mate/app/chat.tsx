@@ -166,6 +166,8 @@ function ChatBody() {
       if (verdictOf(detail) === 'not_eligible' && !cvUrl) {
         say('This one isn’t open to your visa. I can still build a CV if you want it for reference.');
         chips([{ key: 'cv', label: 'Build it anyway' }, { key: 'next', label: 'Check another job', primary: true }]);
+      } else if (!cvUrl && detail.report?.T && typeof detail.score === 'number' && detail.score < 3.5) {
+        chips([{ key: 'next', label: 'Check another job', primary: true }, { key: 'cv', label: 'Build a CV anyway' }]);
       } else {
         if (!cvUrl) say('Want me to build a CV tailored to this job?');
         offerNext();
@@ -469,7 +471,8 @@ function ScoreCard({ job }: { job: JobDetail }) {
   return (
     <View style={{ alignItems: 'center', gap: 10, padding: 18, borderRadius: 22, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }}>
       <ScoreRing score={score} color={ring} size={168} />
-      <Text style={[type.headlineSm, { color: ring, textAlign: 'center' }]}>{VERDICT_HEADLINE[verdict]}</Text>
+      {job.report?.T ? <Text style={[type.bodyMd, { color: colors.navy, textAlign: 'center' }]}>{job.report.T}</Text> : null}
+      <Text style={[type.headlineSm, { color: ring, textAlign: 'center' }]}>{job.report?.T && verdict === 'eligible' ? 'Work rights check passed' : VERDICT_HEADLINE[verdict]}</Text>
       {job.work_rights?.summary ? <Text style={[type.bodyMd, { color: colors.mutedForeground, textAlign: 'center' }]}>{job.work_rights.summary}</Text> : null}
       <Pressable onPress={() => router.push(`/job/${job.job_id}/verdict` as never)} accessibilityRole="link" hitSlop={8} style={{ minHeight: 44, justifyContent: 'center' }}>
         <Text style={[type.bodySemibold, { color: colors.primary }]}>Why this score</Text>
