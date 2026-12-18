@@ -6,7 +6,7 @@ import * as WebBrowser from 'expo-web-browser';
 import * as Updates from 'expo-updates';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/context/AuthContext';
-import { Button, Screen, SectionEyebrow } from '@/components/ui';
+import { Button, Field, Screen, SectionEyebrow } from '@/components/ui';
 import { AppHeader, initialsFromEmail } from '@/components/AppHeader';
 import { visaSummary, WorkRightsPicker } from '@/components/WorkRights';
 import { useColors } from '@/hooks/useColors';
@@ -82,6 +82,27 @@ export default function Profile() {
   const { profile, profileChecked, session, signOut, refreshProfile } = useAuth();
   const onboarding = useOnboarding();
   const savedWorkRights = (profile?.preferences?.work_rights as WorkRights | undefined) ?? null;
+  const [roleDraft, setRoleDraft] = useState<string | null>(null);
+  const [savingRoles, setSavingRoles] = useState(false);
+  const saveRoles = async () => {
+    if (roleDraft === null || savingRoles) return;
+    const roles = roleDraft.split(/\r?\n/).map(role => role.trim()).filter(Boolean);
+    if (roles.length > 5 || roles.some(role => role.length > 80)) {
+      Alert.alert('Check your roles', 'Use up to five lines, each with 80 characters or fewer.');
+      return;
+    }
+    setSavingRoles(true);
+    try {
+      await api.setTargetRoles(roles);
+      await refreshProfile();
+      setRoleDraft(null);
+    } catch (error) {
+      Alert.alert('Check your target roles', error instanceof Error ? error.message : 'Please try again.');
+    } finally {
+      setSavingRoles(false);
+    }
+  };
+
   const [editingRights, setEditingRights] = useState(false);
   const [draftRights, setDraftRights] = useState<WorkRights | null>(savedWorkRights);
   const [savingRights, setSavingRights] = useState(false);
@@ -139,7 +160,6 @@ export default function Profile() {
 
   const prefs = (profile?.preferences ?? {}) as { location?: string; salary_floor?: number; avoid?: string[] };
   const preferenceRows = [
-    profile?.target_roles?.length ? { icon: 'target' as const, label: 'Target roles', value: profile.target_roles.join(', ') } : null,
     prefs.location ? { icon: 'map-pin' as const, label: 'Preferred locations', value: prefs.location } : null,
     prefs.salary_floor ? { icon: 'dollar-sign' as const, label: 'Minimum salary', value: `$${prefs.salary_floor.toLocaleString('en-AU')}` } : null,
     prefs.avoid?.length ? { icon: 'slash' as const, label: 'Avoid', value: prefs.avoid.join(', ') } : null,
@@ -175,6 +195,35 @@ export default function Profile() {
             <ProfileMetric icon="file-text" label="CV profile" value={profileChecked ? profile?.cv_markdown ? 'Ready' : 'Add CV' : 'Loading…'} colors={colors} />
           </View>
         </View>
+
+        {profileChecked && profile && (
+          <View style={{ gap: 10 }}>
+            <SectionTitle icon="target" title="Target roles" colors={colors} />
+            {roleDraft === null ? (
+              <>
+                <Text style={[type.bodyMd, { color: colors.foreground }]}>
+                  {profile.target_roles?.join(' · ') || 'What work do you want to do next?'}
+                </Text>
+                <Text style={[type.labelCaption, { color: colors.mutedForeground }]}>
+                  New evaluations compare the job’s main duties with your chosen roles. Saved scores stay the same.
+                </Text>
+                <Button variant="secondary" onPress={() => setRoleDraft(profile.target_roles?.join('\n') ?? '')}>
+                  {profile.target_roles?.length ? 'Edit target roles' : 'Add target roles'}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Field multiline accessibilityLabel="Target roles, one per line" value={roleDraft}
+                  onChangeText={setRoleDraft} editable={!savingRoles} placeholder="Digital Project Manager"
+                  helper="Enter up to five roles, one per line. Clear all lines to use CV-only matching." />
+                <Button loading={savingRoles} onPress={() => void saveRoles()} icon="check">
+                  {roleDraft.trim() ? 'Save target roles' : 'Clear target roles'}
+                </Button>
+                <Button variant="secondary" disabled={savingRoles} onPress={() => setRoleDraft(null)}>Cancel</Button>
+              </>
+            )}
+          </View>
+        )}
 
         <VisaPanel workRights={savedWorkRights} loading={!profileChecked} editing={editingRights} colors={colors} onEdit={() => { setDraftRights(savedWorkRights); setEditingRights(true); }} />
         {editingRights && (
@@ -231,7 +280,6 @@ export default function Profile() {
                 </View>
               ))}
             </View>
-            <Text style={[type.labelCaption, { color: colors.mutedForeground }]}>Change these with “{profile?.cv_markdown ? 'Update or replace CV' : 'Add a CV'}”.</Text>
           </View>
         )}
 

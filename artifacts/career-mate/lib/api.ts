@@ -478,6 +478,8 @@ export const api = {
       );
     })(),
   getJob: (id: string) => request<JobDetail>(`/jobs/${encodeURIComponent(id)}`),
+  setTargetRoles: (roles: string[]) =>
+    request<{ target_roles: string[] }>('/profile/target-roles', { method: 'PUT', body: { target_roles: roles } }),
   setWorkRights: (workRights: WorkRights) =>
     request<{ work_rights: WorkRights }>('/profile/work-rights', { method: 'PUT', body: workRights }),
   deleteAccount: () => request<{ deleted: boolean }>('/account', { method: 'DELETE' }),

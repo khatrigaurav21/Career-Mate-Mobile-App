@@ -40,6 +40,20 @@ function setup(token = 'tok-A', { signOutAdvances = false } = {}) {
   return { ...env, state };
 }
 
+test('target roles save and clear through the signed-in profile endpoint', async () => {
+  const env = setup();
+  for (const roles of [['Digital Project Manager'], []]) {
+    const pending = env.api.setTargetRoles(roles);
+    await flush();
+    const call = env.fetch.to('/profile/target-roles').at(-1);
+    assert.equal(call.method, 'PUT');
+    assert.equal(call.auth, 'Bearer tok-A');
+    assert.deepEqual(JSON.parse(call.body), { target_roles: roles });
+    reply(call, 200, { target_roles: roles });
+    assert.deepEqual((await pending).target_roles, roles);
+  }
+});
+
 // Settles to {ok, value} or {ok:false, error}. If the request never finishes (for
 // example the old code replays it and nobody answers the replay) it settles to a
 // "HUNG" error after a short wait, so a broken build fails the test instead of
