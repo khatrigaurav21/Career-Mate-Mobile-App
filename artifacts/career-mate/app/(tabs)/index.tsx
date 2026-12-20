@@ -18,7 +18,7 @@ import { useOnboarding } from '@/lib/onboarding';
 import { Button, ErrorNotice, ScoreFraction, SectionEyebrow } from '@/components/ui';
 
 type Colors = ReturnType<typeof useColors>;
-type Filter = 'all' | 'active' | 'ready';
+type Filter = 'all' | 'active' | 'ready' | 'due';
 
 // Applied or further along, but not withdrawn: the roles still in play or decided.
 const ACTIVE = new Set(['applied', 'interviewing', 'offer']);
@@ -44,13 +44,19 @@ export default function Home() {
       highMatch: jobs.filter((j) => (j.score ?? 0) >= HIGH_MATCH).length,
       cvReady: jobs.filter((j) => j.has_cv).length,
       active: jobs.filter((j) => ACTIVE.has(j.status)).length,
-      followUps: jobs.filter((j) => j.follow_up_due).length,
+      followUpJobs: jobs.filter((j) => j.follow_up_due === true),
     }),
     [jobs],
   );
   const scored = jobs.filter((j) => j.score !== null).length;
-  const visible =
-    filter === 'ready' ? jobs.filter((j) => j.has_cv) : filter === 'active' ? jobs.filter((j) => ACTIVE.has(j.status)) : jobs;
+  const showingDue = filter === 'due';
+  React.useEffect(() => {
+    if (showingDue && !stats.followUpJobs.length) setFilter('all');
+  }, [showingDue, stats.followUpJobs.length]);
+  let visible = jobs;
+  if (showingDue) visible = stats.followUpJobs;
+  if (filter === 'ready') visible = jobs.filter((j) => j.has_cv);
+  if (filter === 'active') visible = jobs.filter((j) => ACTIVE.has(j.status));
   const workRights = (profile?.preferences?.work_rights as WorkRights | undefined) ?? null;
   const steps = gettingStartedSteps({ jobs, workRights });
   const showChecklist = onboarding.ready && !onboarding.checklistHidden && !pipeline.isLoading;
@@ -92,22 +98,27 @@ export default function Home() {
                   <StatTile label="High match" value={stats.highMatch} unit="4.0+" tone={colors.success} colors={colors} />
                   <StatTile label="Applied" value={stats.active} unit={stats.active === 1 ? 'role' : 'roles'} tone={colors.primary} colors={colors} />
                 </View>
-                {stats.followUps > 0 && (
-                  <View accessibilityRole="summary" style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.warningSoft, borderRadius: 16, padding: 14 }}>
+                {stats.followUpJobs.length > 0 && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: showingDue }}
+                    onPress={() => setFilter(showingDue ? 'all' : 'due')}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.warningSoft, borderRadius: 16, padding: 14 }}>
                     <Feather name="bell" size={18} color={colors.warning} />
                     <Text style={[type.bodySemibold, { color: colors.warning, flex: 1 }]}>
-                      {stats.followUps === 1 ? '1 application is ready for a follow-up' : `${stats.followUps} applications are ready for a follow-up`}
+                      {showingDue ? 'Show all roles' : `View ${stats.followUpJobs.length} ${stats.followUpJobs.length === 1 ? 'application' : 'applications'} due for follow-up`}
                     </Text>
-                  </View>
+                    <Feather name={showingDue ? 'x' : 'chevron-right'} size={18} color={colors.warning} />
+                  </Pressable>
                 )}
                 {scored >= INSIGHTS_AFTER && <InsightsCard count={scored} colors={colors} />}
                 <View style={{ gap: 10 }}>
-                  <Text style={[type.headlineSm, { color: colors.navy }]}>Your roles</Text>
-                  <View style={{ flexDirection: 'row', alignSelf: 'flex-start', backgroundColor: colors.muted, borderRadius: 99, padding: 3 }}>
+                  <Text style={[type.headlineSm, { color: colors.navy }]}>{showingDue ? 'Due for follow-up' : 'Your roles'}</Text>
+                  {!showingDue && <View style={{ flexDirection: 'row', alignSelf: 'flex-start', backgroundColor: colors.muted, borderRadius: 99, padding: 3 }}>
                     <FilterPill label={`All (${jobs.length})`} selected={filter === 'all'} onPress={() => setFilter('all')} colors={colors} />
                     <FilterPill label={`Applied (${stats.active})`} selected={filter === 'active'} onPress={() => setFilter('active')} colors={colors} />
                     <FilterPill label={`CV ready (${stats.cvReady})`} selected={filter === 'ready'} onPress={() => setFilter('ready')} colors={colors} />
-                  </View>
+                  </View>}
                 </View>
               </>
             )}
