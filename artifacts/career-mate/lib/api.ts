@@ -2,11 +2,49 @@ import { fetch as expoFetch } from 'expo/fetch';
 import { File } from 'expo-file-system';
 import { API_BASE_URL } from '@/lib/config';
 
+export type JobPreferences = {
+  salary_floor?: number;
+  locations?: string[];
+  excluded_roles?: string[];
+  work_mode?: 'remote' | 'hybrid' | 'onsite';
+  seniority?: 'entry' | 'mid' | 'senior' | 'lead' | 'executive';
+};
+
+export type JobPreferenceDraft = {
+  salary?: string;
+  locations?: string;
+  excluded?: string;
+  mode?: string;
+  level?: string;
+};
+
+export function parseJobPreferenceDraft(draft: JobPreferenceDraft): JobPreferences {
+  const prefs: JobPreferences = {};
+  const salary = draft.salary?.trim();
+  if (salary) {
+    if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(salary)) throw Error('Use whole dollars, for example 120000.');
+    prefs.salary_floor = Number(salary.replaceAll(',', ''));
+    if (prefs.salary_floor < 1 || prefs.salary_floor > 9999999) throw Error('Enter a salary between 1 and 9,999,999.');
+  }
+  const list = (value = '') => {
+    const lines = value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    if (lines.length > 5 || lines.some(line => line.length > 80)) throw Error('Use up to five lines of 80 characters each.');
+    return lines;
+  };
+  const locations = list(draft.locations);
+  const excluded = list(draft.excluded);
+  if (locations.length) prefs.locations = locations;
+  if (excluded.length) prefs.excluded_roles = excluded;
+  if (draft.mode) prefs.work_mode = draft.mode as JobPreferences['work_mode'];
+  if (draft.level) prefs.seniority = draft.level as JobPreferences['seniority'];
+  return prefs;
+}
+
 export type Profile = {
   profile_id: string;
   cv_markdown: string;
   target_roles: string[] | null;
-  preferences: Record<string, unknown> | null;
+  preferences: (Record<string, unknown> & { job_search?: JobPreferences }) | null;
   updated_at?: string;
 };
 
@@ -478,6 +516,8 @@ export const api = {
       );
     })(),
   getJob: (id: string) => request<JobDetail>(`/jobs/${encodeURIComponent(id)}`),
+  setJobPreferences: (job_search: JobPreferences) =>
+    request<{ job_search: JobPreferences }>('/profile/job-preferences', { method: 'PUT', body: { job_search } }),
   setTargetRoles: (roles: string[]) =>
     request<{ target_roles: string[] }>('/profile/target-roles', { method: 'PUT', body: { target_roles: roles } }),
   setWorkRights: (workRights: WorkRights) =>

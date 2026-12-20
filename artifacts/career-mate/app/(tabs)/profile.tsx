@@ -7,6 +7,7 @@ import * as Updates from 'expo-updates';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/context/AuthContext';
 import { Button, Field, Screen, SectionEyebrow } from '@/components/ui';
+import { JobPreferenceEditor } from '@/components/JobPreferenceEditor';
 import { AppHeader, initialsFromEmail } from '@/components/AppHeader';
 import { visaSummary, WorkRightsPicker } from '@/components/WorkRights';
 import { useColors } from '@/hooks/useColors';
@@ -215,13 +216,20 @@ export default function Profile() {
               <>
                 <Field multiline accessibilityLabel="Target roles, one per line" value={roleDraft}
                   onChangeText={setRoleDraft} editable={!savingRoles} placeholder="Digital Project Manager"
-                  helper="Enter up to five roles, one per line. Clear all lines to use CV-only matching." />
+                  helper="Enter up to five roles, one per line. Clear all lines to remove the target role check." />
                 <Button loading={savingRoles} onPress={() => void saveRoles()} icon="check">
                   {roleDraft.trim() ? 'Save target roles' : 'Clear target roles'}
                 </Button>
                 <Button variant="secondary" disabled={savingRoles} onPress={() => setRoleDraft(null)}>Cancel</Button>
               </>
             )}
+          </View>
+        )}
+
+        {profileChecked && profile && (
+          <View style={{ gap: 10 }}>
+            <SectionTitle icon="sliders" title="Job preferences" colors={colors} />
+            <JobPreferenceEditor key={profile.profile_id} saved={profile.preferences?.job_search ?? {}} />
           </View>
         )}
 
@@ -266,7 +274,8 @@ export default function Profile() {
 
         {preferenceRows.length > 0 && (
           <View style={{ gap: 10 }}>
-            <SectionTitle icon="sliders" title="Preferences" colors={colors} />
+            <SectionTitle icon="sliders" title="Original setup notes" colors={colors} />
+            <Text style={[type.labelCaption, { color: colors.mutedForeground }]}>Only the job preferences you save above affect matching rules.</Text>
             <View style={{ backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 22, overflow: 'hidden' }}>
               {preferenceRows.map((row, i) => (
                 <View key={row.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: colors.border }}>

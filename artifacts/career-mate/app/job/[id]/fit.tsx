@@ -26,9 +26,10 @@ export default function FitStep() {
           >
             <View style={{ alignItems: 'center', gap: 16, paddingVertical: 12 }}>
               <ScoreRing score={score} size={200} mutedColor={colors.mutedForeground} />
-              <Text style={[type.headlineSm, { color: colors.navy, textAlign: 'center' }]}>{target ?? line}</Text>
+              {job.report?.P ? <Text style={[type.bodySemibold, { color: colors.navy, textAlign: 'center' }]}>{job.report.P}</Text> : null}
+              <Text style={[type.headlineSm, { color: colors.navy, textAlign: 'center' }]}>{target ?? (job.report?.P ? 'Overall fit' : line)}</Text>
               <Text style={[type.bodyMd, { color: colors.mutedForeground, textAlign: 'center', maxWidth: 300 }]}>
-                {evidence ?? 'This is our judgment of your CV against the ad, not a guarantee.'}
+                {evidence ?? (job.report?.P ? 'This score includes your saved job preferences.' : 'This is our judgment of your CV against the ad, not a guarantee.')}
               </Text>
             </View>
           </StepScreen>

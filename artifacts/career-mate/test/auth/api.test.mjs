@@ -40,6 +40,35 @@ function setup(token = 'tok-A', { signOutAdvances = false } = {}) {
   return { ...env, state };
 }
 
+test('smart preferences keep only selected settings and accept a formatted AUD amount', () => {
+  const { mod } = setup();
+  assert.deepEqual(mod.parseJobPreferenceDraft({}), {});
+  assert.deepEqual(mod.parseJobPreferenceDraft({ salary: ' 120,000 ', locations: ' Darwin\n\nAdelaide ',
+    excluded: 'Support Agent', mode: 'hybrid', level: 'senior' }), {
+    salary_floor: 120000, locations: ['Darwin', 'Adelaide'], excluded_roles: ['Support Agent'],
+    work_mode: 'hybrid', seniority: 'senior',
+  });
+  for (const salary of ['12,00', '100k', '2.5', '0', '-1', '5e4', '10000000']) {
+    assert.throws(() => mod.parseJobPreferenceDraft({ salary }));
+  }
+  assert.throws(() => mod.parseJobPreferenceDraft({ locations: 'a\nb\nc\nd\ne\nf' }));
+  assert.throws(() => mod.parseJobPreferenceDraft({ excluded: 'x'.repeat(81) }));
+});
+
+test('smart preferences save and clear without sending salary in a URL or changing targets', async () => {
+  const env = setup();
+  for (const settings of [{ salary_floor: 135000, work_mode: 'remote' }, {}]) {
+    const pending = env.api.setJobPreferences(settings);
+    await flush();
+    const call = env.fetch.to('/profile/job-preferences').at(-1);
+    assert.equal(call.method, 'PUT');
+    assert.equal(call.auth, 'Bearer tok-A');
+    assert.deepEqual(JSON.parse(call.body), { job_search: settings });
+    reply(call, 200, { job_search: settings });
+    assert.deepEqual((await pending).job_search, settings);
+  }
+});
+
 test('target roles save and clear through the signed-in profile endpoint', async () => {
   const env = setup();
   for (const roles of [['Digital Project Manager'], []]) {
