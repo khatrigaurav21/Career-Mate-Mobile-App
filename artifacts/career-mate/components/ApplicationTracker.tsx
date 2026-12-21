@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Pressable, Share, Text, View } from 'react-native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
@@ -60,6 +60,7 @@ export function ApplicationTracker({ job }: { job: JobDetail }) {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<{ subject: string; body: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const statusChanging = useRef(false);
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['job', job.job_id] });
@@ -114,7 +115,12 @@ export function ApplicationTracker({ job }: { job: JobDetail }) {
           return (
             <Pressable
               key={stage}
-              onPress={() => { if (!selected && !statusMutation.isPending) statusMutation.mutate(stage); }}
+              disabled={statusMutation.isPending}
+              onPress={() => {
+                if (selected || statusChanging.current || statusMutation.isPending) return;
+                statusChanging.current = true;
+                statusMutation.mutate(stage, { onSettled: () => { statusChanging.current = false; } });
+              }}
               accessibilityRole="radio"
               accessibilityState={{ checked: selected, disabled: statusMutation.isPending }}
               accessibilityLabel={meta.label}
