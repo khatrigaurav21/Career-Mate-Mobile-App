@@ -70,7 +70,7 @@ export function JobPreferenceEditor({ saved }: { saved: JobPreferences }) {
     <View style={{ gap: 10 }}>
       <Text style={[type.bodyMd, { color: colors.foreground }]}>{summary || 'Choose what a job needs to offer you.'}</Text>
       <Text style={[type.labelCaption, { color: colors.mutedForeground }]}>
-        These checks apply to new evaluations. A conflict caps the score at 2/5. Unclear details cap it at 3.4/5. You can still apply.
+        Saved preferences affect future evaluations only. Previous scores stay the same. A conflict caps the score at 2/5. Unclear details cap it at 3.4/5. You can still apply.
       </Text>
       <Button variant="secondary" onPress={() => setDraft({
         salary: saved.salary_floor?.toString(), locations: saved.locations?.join('\n'),

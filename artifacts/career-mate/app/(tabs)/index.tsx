@@ -281,10 +281,9 @@ function JobCard({ job, colors, onDelete }: { job: JobSummary; colors: Colors; o
   const stage = STATUS_META[job.status] ?? STATUS_META.evaluated;
   const stageTone = toneColors(stage.tone, colors);
   const tracked = job.status !== 'evaluated';
-  // A due follow-up is the most useful next step; otherwise tailoring a CV —
-  // but never push that for a job the user can't legally take.
+  // A due follow-up comes first; otherwise suggest tailoring only for a strong, eligible match.
   const followUp = !!job.follow_up_due;
-  const primaryAction = followUp || (!tracked && !job.has_cv && job.work_rights_verdict !== 'not_eligible');
+  const primaryAction = followUp || (!tracked && !job.has_cv && (job.score ?? 0) >= 3.5 && job.work_rights_verdict === 'eligible');
   const actionLabel = followUp ? 'Follow up' : primaryAction ? 'Tailor CV' : 'Review';
   // The card body and the action button are siblings, not nested: nested
   // buttons are invalid on web and confusing for screen readers.

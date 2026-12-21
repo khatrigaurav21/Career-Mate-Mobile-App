@@ -21,7 +21,6 @@ export function gettingStartedSteps({ jobs, workRights }: { jobs: JobSummary[]; 
   const best = bestJob(jobs);
   const jobHref = (best ? `/job/${best.job_id}` : '/(tabs)/submit') as Href;
   return [
-    { key: 'cv', title: 'Add your CV', detail: 'Every evaluation is measured against it.', done: true },
     {
       key: 'visa',
       title: 'Set your work rights',

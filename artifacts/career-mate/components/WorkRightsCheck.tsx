@@ -54,7 +54,7 @@ export function WorkRightsCheck({ job }: { job: JobDetail }) {
         loading={check.isPending}
         onPress={() => (saved ? check.mutate(saved) : setPicking(true))}
       >
-        Check if I can take this job
+        Check work rights for this job
       </Button>
     );
 

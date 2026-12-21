@@ -145,6 +145,9 @@ function AnswerCard({
       ) : null}
       {answer.warnings && answer.warnings.length > 0 ? <WarningList warnings={answer.warnings} /> : null}
 
+      <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>
+        Before copying, check that every claim, example and number is accurate and reflects your experience.
+      </Text>
       <Button
         variant="secondary"
         icon={copied ? 'check' : 'copy'}
