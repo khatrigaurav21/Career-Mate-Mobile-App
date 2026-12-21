@@ -18,7 +18,12 @@ export function CvNotes({ notes }: { notes?: Notes | null }) {
     { icon: 'alert-circle', title: 'Not shown in your record', items: notes.unsupported_requirements ?? [], tone: colors.warning, bg: colors.warningSoft },
     { icon: 'help-circle', title: 'Check before you send', items: notes.questions ?? [], tone: colors.warning, bg: colors.warningSoft },
   ];
-  const sections = all.filter((s) => s.items.length > 0);
+  const sections = all.map(section => ({
+    ...section,
+    items: Array.isArray(section.items)
+      ? section.items.filter(item => typeof item === 'string').map(item => item.trim()).filter(Boolean)
+      : [],
+  })).filter(section => section.items.length > 0);
   if (sections.length === 0) return null;
   return (
     <View style={{ gap: 10 }}>

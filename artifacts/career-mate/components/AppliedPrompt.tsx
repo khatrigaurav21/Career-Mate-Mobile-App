@@ -17,7 +17,9 @@ import { type } from '@/constants/typography';
 export function AppliedPrompt({ jobId, onDone }: { jobId: string; onDone: () => void }) {
   const colors = useColors();
   const queryClient = useQueryClient();
+  const saving = React.useRef(false);
   const applied = useMutation({
+    onError: () => { saving.current = false; },
     mutationFn: () => api.setJobStatus(jobId, 'applied'),
     onSuccess: () => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -34,15 +36,21 @@ export function AppliedPrompt({ jobId, onDone }: { jobId: string; onDone: () => 
         <View style={{ flex: 1, gap: 4 }}>
           <Text style={[type.titleCard, { color: colors.success }]}>Did you apply?</Text>
           <Text style={[type.bodyMd, { color: colors.foreground }]}>
-            Mark it as applied and Trozi will tell you when it’s time to follow up.
+            Only confirm if you sent the application. Downloading a document doesn’t submit it.
           </Text>
         </View>
       </View>
       <View style={{ flexDirection: 'row', gap: 10 }}>
-        <Button icon="check" style={{ flex: 1 }} loading={applied.isPending} onPress={() => applied.mutate()}>
+        <Button icon="check" style={{ flex: 1 }} loading={applied.isPending} onPress={() => {
+          if (saving.current) return;
+          saving.current = true;
+          applied.mutate();
+        }}>
           I applied
         </Button>
-        <Button variant="secondary" style={{ flex: 1 }} onPress={onDone}>
+        <Button variant="secondary" style={{ flex: 1 }} disabled={applied.isPending} onPress={() => {
+          if (!saving.current) onDone();
+        }}>
           Not yet
         </Button>
       </View>

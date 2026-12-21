@@ -18,7 +18,7 @@ import { useOnboarding } from '@/lib/onboarding';
 import { Button, ErrorNotice, ScoreFraction, SectionEyebrow } from '@/components/ui';
 
 type Colors = ReturnType<typeof useColors>;
-type Filter = 'all' | 'active' | 'ready' | 'due';
+type Filter = 'all' | 'active' | 'ready' | 'due' | 'shortlist' | 'choose';
 
 // Applied or further along, but not withdrawn: the roles still in play or decided.
 const ACTIVE = new Set(['applied', 'interviewing', 'offer']);
@@ -27,6 +27,17 @@ const HIGH_MATCH = 4.0;
 // Patterns across roles only mean something after a few of them, so the
 // insights card waits until someone has checked this many.
 const INSIGHTS_AFTER = 3;
+
+function rankedMatches(jobs: JobSummary[]) {
+  const unique = new Map<string, JobSummary>();
+  for (const job of jobs) {
+    if (job.status === 'evaluated' && job.work_rights_verdict === 'eligible' &&
+        job.score !== null && job.score >= HIGH_MATCH && !unique.has(job.job_id)) {
+      unique.set(job.job_id, job);
+    }
+  }
+  return [...unique.values()].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+}
 
 export default function Home() {
   const colors = useColors();
@@ -48,12 +59,34 @@ export default function Home() {
     }),
     [jobs],
   );
+  const matches = useMemo(() => rankedMatches(jobs), [jobs]);
+  const [chosen, setChosen] = useState<string[] | null>(null);
+  const top = matches.slice(0, 3).map(j => j.job_id);
+  const selected = chosen ?? top;
+  const choosing = filter === 'choose';
+  const shortlisting = choosing || filter === 'shortlist';
+  React.useEffect(() => {
+    setChosen(ids => {
+      if (!ids || ids.every(id => matches.some(j => j.job_id === id))) return ids;
+      return ids.filter(id => matches.some(j => j.job_id === id));
+    });
+  }, [matches]);
+  function toggle(id: string) {
+    setChosen(previous => {
+      const ids = previous ?? top;
+      if (ids.includes(id)) return ids.filter(key => key !== id);
+      return ids.length < 3 ? [...ids, id] : ids;
+    });
+  }
   const scored = jobs.filter((j) => j.score !== null).length;
   const showingDue = filter === 'due';
+  React.useEffect(() => { setChosen(null); }, [profile?.profile_id]);
   React.useEffect(() => {
     if (showingDue && !stats.followUpJobs.length) setFilter('all');
   }, [showingDue, stats.followUpJobs.length]);
   let visible = jobs;
+  if (choosing) visible = matches;
+  if (filter === 'shortlist') visible = matches.filter(j => selected.includes(j.job_id));
   if (showingDue) visible = stats.followUpJobs;
   if (filter === 'ready') visible = jobs.filter((j) => j.has_cv);
   if (filter === 'active') visible = jobs.filter((j) => ACTIVE.has(j.status));
@@ -78,7 +111,23 @@ export default function Home() {
       <FlatList
         data={visible}
         keyExtractor={(item) => item.job_id}
-        renderItem={({ item }) => <JobCard job={item} colors={colors} onDelete={() => confirmDelete(item)} />}
+        renderItem={({ item }) => choosing ? (
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityHint={selected.length >= 3 && !selected.includes(item.job_id) ? 'Three selected. Deselect a role first.' : undefined}
+            accessibilityLabel={`${item.title || 'Untitled role'}, ${item.company || 'Company not listed'}, saved score ${item.score?.toFixed(1)} out of 5`}
+            accessibilityState={{ checked: selected.includes(item.job_id), disabled: selected.length >= 3 && !selected.includes(item.job_id) }}
+            disabled={selected.length >= 3 && !selected.includes(item.job_id)}
+            onPress={() => toggle(item.job_id)}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16, backgroundColor: colors.card }}
+          >
+            <Feather accessible={false} name={selected.includes(item.job_id) ? 'check-square' : 'square'} size={22} color={colors.primary} />
+            <View style={{ flex: 1 }}>
+              <Text style={[type.bodySemibold, { color: colors.navy }]}>{item.title || 'Untitled role'}</Text>
+              <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>{item.company || 'Company not listed'} · {item.score?.toFixed(1)}/5</Text>
+            </View>
+          </Pressable>
+        ) : <JobCard job={item} colors={colors} onDelete={() => confirmDelete(item)} />}
         contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: insets.bottom + 110, gap: 12 }}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={pipeline.isRefetching} onRefresh={() => void pipeline.refetch()} tintColor={colors.primary} />}
@@ -113,12 +162,28 @@ export default function Home() {
                 )}
                 {scored >= INSIGHTS_AFTER && <InsightsCard count={scored} colors={colors} />}
                 <View style={{ gap: 10 }}>
-                  <Text style={[type.headlineSm, { color: colors.navy }]}>{showingDue ? 'Due for follow-up' : 'Your roles'}</Text>
-                  {!showingDue && <View style={{ flexDirection: 'row', alignSelf: 'flex-start', backgroundColor: colors.muted, borderRadius: 99, padding: 3 }}>
+                  <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[type.headlineSm, { color: colors.navy }]}>
+                    {showingDue ? 'Due for follow-up' : choosing ? `Choose roles · ${selected.length}/3` : shortlisting ? 'Your shortlist' : 'Your roles'}
+                  </Text>
+                  {!showingDue && <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignSelf: 'flex-start', backgroundColor: colors.muted, borderRadius: 18, padding: 3 }}>
                     <FilterPill label={`All (${jobs.length})`} selected={filter === 'all'} onPress={() => setFilter('all')} colors={colors} />
+                    <FilterPill label="Shortlist" selected={shortlisting} onPress={() => setFilter('shortlist')} colors={colors} />
                     <FilterPill label={`Applied (${stats.active})`} selected={filter === 'active'} onPress={() => setFilter('active')} colors={colors} />
                     <FilterPill label={`CV ready (${stats.cvReady})`} selected={filter === 'ready'} onPress={() => setFilter('ready')} colors={colors} />
                   </View>}
+                  {shortlisting && (
+                    <View style={{ gap: 8 }}>
+                      <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>
+                        Unapplied roles scored 4+ with eligible work rights at the last evaluation. Check that your preferences still match.
+                      </Text>
+                      {matches.length > 0 && (
+                        <Button variant="secondary" onPress={() => setFilter(choosing ? 'shortlist' : 'choose')}>
+                          {choosing ? `View shortlist (${selected.length}/3)` : 'Choose up to 3 roles'}
+                        </Button>
+                      )}
+                      {choosing && <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>Deselect a role to swap it. Your choices last while Home stays open.</Text>}
+                    </View>
+                  )}
                 </View>
               </>
             )}
@@ -127,6 +192,10 @@ export default function Home() {
         ListEmptyComponent={
           pipeline.isLoading ? (
             <Text style={[type.bodyMd, { color: colors.mutedForeground, textAlign: 'center', paddingVertical: 40 }]}>Loading your roles…</Text>
+          ) : shortlisting && jobs.length > 0 ? (
+            <Text style={[type.bodyMd, { color: colors.mutedForeground, textAlign: 'center', paddingVertical: 24 }]}>
+              {matches.length ? 'No roles selected.' : 'No saved roles meet these criteria yet.'}
+            </Text>
           ) : filter === 'ready' && jobs.length > 0 ? (
             <Text style={[type.bodyMd, { color: colors.mutedForeground, textAlign: 'center', paddingVertical: 32 }]}>No tailored CVs yet. Open a role and tap Tailored CV.</Text>
           ) : filter === 'active' && jobs.length > 0 ? (
