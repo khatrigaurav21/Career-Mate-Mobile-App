@@ -67,7 +67,6 @@ function TableCards({ headers, rows, colors }: { headers: string[]; rows: string
   const importanceIdx = col(/importance|priority|weight/i);
   const matchIdx = col(/^match|fit|status/i);
   const evidenceIdx = col(/evidence|gap|notes?/i);
-  const skipIdx = col(/jd signal|quote|source/i);
   const chipIdx = [importanceIdx, matchIdx].filter((x) => x > 0);
 
   const counts = matchIdx > 0
@@ -101,8 +100,10 @@ function TableCards({ headers, rows, colors }: { headers: string[]; rows: string
               </View>
             )}
             {cells.map((cell, idx) => {
-              if (idx === 0 || chipIdx.includes(idx) || idx === skipIdx || !cell) return null;
-              const label = idx === evidenceIdx ? evidenceLabel : headers[idx];
+              if (idx === 0 || chipIdx.includes(idx) || !cell?.trim()) return null;
+              const source = /jd signal|quote|\bsource\b/i.test(headers[idx] ?? '');
+              if (source && cells.slice(0, idx).some(value => value?.trim() === cell.trim())) return null;
+              const label = idx === evidenceIdx && !source ? evidenceLabel : headers[idx];
               return (
                 <View key={idx}>
                   <Label colors={colors}>{label}</Label>

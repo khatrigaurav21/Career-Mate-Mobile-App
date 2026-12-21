@@ -13,7 +13,7 @@ type Step = { key: string; title: string; detail: string; done: boolean; action?
 // The best job to act on next: the highest-scoring one the user can take.
 function bestJob(jobs: JobSummary[]) {
   return [...jobs]
-    .filter((j) => j.work_rights_verdict !== 'not_eligible')
+    .filter((j) => j.status === 'evaluated' && j.work_rights_verdict === 'eligible' && (j.score ?? 0) >= 3.5)
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
 }
 
@@ -38,16 +38,16 @@ export function gettingStartedSteps({ jobs, workRights }: { jobs: JobSummary[]; 
     {
       key: 'cv-tailored',
       title: 'Tailor a CV for a job',
-      detail: best ? `Try it on ${best.title || 'your best match'}.` : 'Open an evaluated job and tap Tailored CV.',
+      detail: best ? `Try it on ${best.title || 'your best match'}.` : 'Check another job to find a stronger match with confirmed work rights.',
       done: jobs.some((j) => j.has_cv),
-      action: { label: 'Open the job', href: jobHref },
+      action: { label: best ? 'Open the job' : 'Evaluate a job', href: jobHref },
     },
     {
       key: 'applied',
       title: 'Mark a job as applied',
-      detail: 'Trozi will remind you to follow up.',
+      detail: 'Only mark a job after you submit your application.',
       done: jobs.some((j) => j.status !== 'evaluated'),
-      action: { label: 'Open the job', href: jobHref },
+      action: best ? { label: 'Open the job', href: jobHref } : undefined,
     },
   ];
 }
