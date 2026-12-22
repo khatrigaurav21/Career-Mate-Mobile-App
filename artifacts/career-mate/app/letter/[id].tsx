@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { savePdf } from '@/lib/savePdf';
+import { Text, View } from 'react-native';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
@@ -161,7 +162,7 @@ export default function EditLetter() {
       {...common}
       title={saved ? 'Saved' : 'How it ends'}
       primary={saved ? { label: 'Back to your letter', onPress: () => router.replace(`/job/${id}/letter`) } : { label: 'Save changes', icon: 'check', onPress: () => save.mutate(), loading: save.isPending, disabled: !dirty }}
-      secondary={saved && savedPdf ? { label: 'Open the PDF', icon: 'download', onPress: () => void Linking.openURL(savedPdf) } : undefined}
+      secondary={saved && savedPdf ? { label: 'Save the PDF', icon: 'download', onPress: () => void savePdf(id, 'cover') } : undefined}
     >
       <Field label="Closing" multiline value={draft.closing} onChangeText={(t) => set('closing', t)} />
       {save.isError ? (

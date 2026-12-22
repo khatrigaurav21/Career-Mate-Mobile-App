@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { savePdf } from '@/lib/savePdf';
 import { Linking, Text, TextInput, View, type TextStyle } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -63,8 +64,8 @@ function EmailBody({ job, id }: { job: JobDetail; id: string }) {
       </View>
       <View style={{ gap: 8, padding: 14, borderRadius: 16, backgroundColor: colors.warningSoft }}>
         <Text style={[type.bodyMd, { color: colors.foreground }]}>Attach your CV and cover letter before you send. Download them first:</Text>
-        {cvUrl ? <Button variant="secondary" icon="file-text" onPress={() => void Linking.openURL(cvUrl)}>Open my CV</Button> : <Button variant="secondary" icon="file-text" onPress={() => router.push(`/job/${id}/cv`)}>Make my CV</Button>}
-        {coverUrl ? <Button variant="secondary" icon="edit-3" onPress={() => void Linking.openURL(coverUrl)}>Open my cover letter</Button> : <Button variant="secondary" icon="edit-3" onPress={() => router.push(`/job/${id}/letter`)}>Make my cover letter</Button>}
+        {cvUrl ? <Button variant="secondary" icon="file-text" onPress={() => void savePdf(id, 'cv')}>Save my CV</Button> : <Button variant="secondary" icon="file-text" onPress={() => router.push(`/job/${id}/cv`)}>Make my CV</Button>}
+        {coverUrl ? <Button variant="secondary" icon="edit-3" onPress={() => void savePdf(id, 'cover')}>Save my cover letter</Button> : <Button variant="secondary" icon="edit-3" onPress={() => router.push(`/job/${id}/letter`)}>Make my cover letter</Button>}
       </View>
     </StepScreen>
   );

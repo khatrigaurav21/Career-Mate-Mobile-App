@@ -21,7 +21,7 @@ export default function LetterStep() {
 
 function LetterBody({ job, id }: { job: JobDetail; id: string }) {
   const [tone, setTone] = useState<LetterTone>('professional');
-  const gaps = summariseMatch(job.report?.B).gaps.slice(0, 3);
+  const gaps = summariseMatch(job.report?.B, job.checks?.rows).gaps.slice(0, 3);
   const ideas = summariseChanges(job.report?.E).slice(0, 3);
   const suggestions: FlowSuggestion[] = [
     ...gaps.map((row, i) => ({

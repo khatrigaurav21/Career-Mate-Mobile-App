@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
-import * as WebBrowser from 'expo-web-browser';
+import { savePdf } from '@/lib/savePdf';
 import { Feather } from '@expo/vector-icons';
 import { StepScreen } from '@/components/StepScreen';
 import { CvSuggestionCard } from '@/components/CvSuggestionCard';
@@ -124,7 +124,7 @@ export function DocumentFlow<C>({
   const stagedCount = Object.keys(staged).length;
   const data = content.data?.content;
   const open = () => {
-    if (url) void WebBrowser.openBrowserAsync(url).catch(() => Linking.openURL(url));
+    if (url) void savePdf(jobId, docKey);
   };
 
   // 1. Building
@@ -134,7 +134,7 @@ export function DocumentFlow<C>({
       <StepScreen eyebrow={eyebrow} title={building ? `Building your ${noun}` : `Updating your ${noun}`} onBack={() => router.back()}>
         {gen.isError && building ? (
           <>
-            <ErrorNotice message={documentErrorMessage(gen.error)} />
+            <ErrorNotice message={gen.error instanceof ApiError && gen.error.status === 422 ? gen.error.message : documentErrorMessage(gen.error)} />
             <Button onPress={() => gen.mutate()} icon="refresh-cw">Try again</Button>
           </>
         ) : (

@@ -15,7 +15,7 @@ export default function MatchStep() {
   return (
     <JobGate>
       {(job, id) => {
-        const { strong, counts } = summariseMatch(job.report?.B);
+        const { strong, counts } = summariseMatch(job.report?.B, job.checks?.rows);
         const total = counts.strong + counts.partial + counts.missing;
         return (
           <StepScreen
@@ -52,7 +52,7 @@ export default function MatchStep() {
               </View>
             ) : (
               <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>
-                We couldn’t split this report into matches. Open the full report to read it.
+                No confirmed matches available here. Check the full report against the ad.
               </Text>
             )}
           </StepScreen>

@@ -28,7 +28,7 @@ function compile(relPath) {
   }).outputText;
 }
 
-function run(relPath, stubs, globals = {}) {
+export function run(relPath, stubs, globals = {}) {
   const module = { exports: {} };
   const requireStub = (id) => {
     if (!(id in stubs)) throw new Error(`Unstubbed import "${id}" in ${relPath}`);

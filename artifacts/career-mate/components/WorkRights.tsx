@@ -215,9 +215,9 @@ export function WorkRightsPicker({
 
 
 const VERDICT_STYLE: Record<WorkRightsVerdict, { icon: React.ComponentProps<typeof Feather>['name']; title: string; tone: 'good' | 'mid' | 'bad' | 'neutral' }> = {
-  eligible: { icon: 'check-circle', title: 'You can take this role', tone: 'good' },
-  check: { icon: 'alert-circle', title: 'Check your visa conditions', tone: 'mid' },
-  not_eligible: { icon: 'x-circle', title: 'Not allowed on your visa', tone: 'bad' },
+  eligible: { icon: 'check-circle', title: 'Work rights check passed', tone: 'good' },
+  check: { icon: 'alert-circle', title: 'Check requirements first', tone: 'mid' },
+  not_eligible: { icon: 'x-circle', title: 'Eligibility issue', tone: 'bad' },
   unknown: { icon: 'help-circle', title: 'Work rights not set', tone: 'neutral' },
 };
 
