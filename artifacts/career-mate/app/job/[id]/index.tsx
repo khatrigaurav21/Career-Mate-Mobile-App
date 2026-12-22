@@ -1,3 +1,5 @@
+import { ApplicationExample } from '@/components/ApplicationExample';
+import { askForExample, canPrepare, reasons } from '@/lib/pack';
 import React from 'react';
 import { savePdf } from '@/lib/savePdf';
 import { RoleChecks } from '@/components/RoleChecks';
@@ -17,15 +19,6 @@ import { InterviewPrepCard } from '@/components/InterviewPrep';
 import { findAdEmail } from '@/lib/adContact';
 import { type } from '@/constants/typography';
 
-const VERDICT_HEADLINE: Record<WorkRightsVerdict, string> = {
-  eligible: 'Work rights check passed',
-  check: 'Check requirements first',
-  not_eligible: 'Eligibility issue',
-  unknown: 'Set your work rights to check',
-};
-
-// The answer first: a big score ring, one line on whether you can take the job,
-// and one button for what to do next. Everything else sits below it.
 export default function JobResult() {
   return <JobGate>{(job, id) => <Result job={job} id={id} />}</JobGate>;
 }
@@ -39,16 +32,14 @@ function Result({ job, id }: { job: JobDetail; id: string }) {
   const score = typeof job.score === 'number' ? job.score : null;
   const applied = job.status !== 'evaluated';
 
-  const ringColor = verdict === 'eligible' ? colors.success : verdict === 'check' ? colors.warning : verdict === 'not_eligible' ? colors.destructive : colors.primary;
-
-  // One button that always moves the application forward.
-  const caution = verdict !== 'eligible' || (score ?? 0) < 3.5;
-  const next = !cvUrl
-    ? { label: verdict === 'not_eligible' ? 'Start anyway' : 'Start application', to: `/job/${id}/cv` }
+  const caution = !canPrepare(job);
+  const ringColor = job.recommendation === 'Apply' ? colors.success : job.recommendation === 'Skip' ? colors.destructive : colors.primary;
+  const next = caution || askForExample(job) ? null : !cvUrl
+    ? { label: 'Prepare CV', to: `/job/${id}/cv` }
     : !coverUrl
-      ? { label: 'Continue: cover letter', to: `/job/${id}/letter` }
+      ? { label: 'Prepare cover letter', to: `/job/${id}/letter` }
       : !applied
-        ? { label: 'Apply now', to: `/job/${id}/apply` }
+        ? { label: 'Open Guided Apply', to: `/job/${id}/apply` }
         : null;
 
   const adEmail = verdict !== 'not_eligible' && findAdEmail(typeof job.raw_description === 'string' ? job.raw_description : null);
@@ -80,27 +71,32 @@ function Result({ job, id }: { job: JobDetail; id: string }) {
 
       <View style={{ alignItems: 'center', gap: 14, paddingVertical: 8 }}>
         <ScoreRing score={score} color={ringColor} />
-        <Text style={[type.headlineLg, { color: ringColor, textAlign: 'center' }]}>{VERDICT_HEADLINE[verdict]}</Text>
+        <Text style={[type.headlineLg, { color: ringColor, textAlign: 'center' }]}>{job.recommendation ?? 'Check first'}</Text>
         {job.work_rights?.summary ? (
           <Text style={[type.bodyMd, { color: colors.mutedForeground, textAlign: 'center', paddingHorizontal: 8 }]}>{job.work_rights.summary}</Text>
         ) : null}
       </View>
 
+      {reasons(job).map((reason,i)=><Text key={i} style={[type.bodyMd,{color:colors.foreground}]}>{reason}</Text>)}
       <RoleChecks job={job} />
-      {caution && !applied ? (
-        <Button onPress={() => router.replace('/(tabs)/submit')} icon="arrow-right">
-          {job.checks?.expired || verdict === 'not_eligible' || (score ?? 5) <= 2.5 ? 'Skip and check another job' : 'Check another job'}
-        </Button>
-      ) : null}
-      {next ? <Button variant={caution ? 'secondary' : 'primary'} onPress={() => go(next.to)} icon="arrow-right" style={{ minHeight: 58, borderRadius: 18 }}>{caution && !cvUrl ? 'Build a CV anyway' : next.label}</Button> : null}
+      <ApplicationExample key={id + job.evaluation_id} job={job} />
+      {caution && !applied && (job.recommendation === 'Skip' ?
+        <Button onPress={() => router.replace('/(tabs)/submit')}>Check another job</Button> :
+        <Button onPress={() => go(`/job/${id}/details`)}>Check requirements</Button>)}
+      <Text accessibilityRole="header" style={[type.headlineSm,{color:colors.navy}]}>Application pack</Text>
+      <Text style={[type.bodyMd,{color:colors.mutedForeground}]}>{cvUrl ? 'CV available' : 'CV pending'} · {coverUrl ? 'Letter available' : 'Letter pending'}</Text>
+      {job.checks?.change && (cvUrl || coverUrl) ? <Text style={[type.bodyMd,{color:colors.mutedForeground}]}>Saved files may be from an earlier evaluation. Check their contents before using them.</Text> : null}
+      {next ? <Button onPress={() => go(next.to)} icon="arrow-right">{next.label}</Button> : null}
+      {caution && !applied && cvUrl && !coverUrl && job.recommendation !== 'Skip' ? <Button variant="secondary" onPress={()=>go(`/job/${id}/letter`)}>Review letter options</Button> : null}
+      {caution && !applied && !cvUrl && job.recommendation !== 'Skip' ? <Button variant="secondary" onPress={()=>go(`/job/${id}/cv`)}>Review CV options</Button> : null}
 
       <View style={{ gap: 10 }}>
         <Row icon="help-circle" title="Why this score" sub="Where you match and where you fall short" onPress={() => go(`/job/${id}/verdict`)} />
         {cvUrl ? <Row icon="file-text" title="Tailored CV" sub="Read it, add to it, download" done onPress={() => go(`/job/${id}/cv`)} /> : null}
         {coverUrl ? <Row icon="edit-3" title="Cover letter" sub="Read it, add to it, download" done onPress={() => go(`/job/${id}/letter`)} /> : null}
-        {cvUrl && coverUrl ? <Row icon="send" title="Apply" sub={applied ? 'Marked as applied' : 'Open the application with everything ready'} done={applied} onPress={() => go(`/job/${id}/apply`)} /> : null}
+        {cvUrl && coverUrl && !caution ? <Row icon="send" title="Apply" sub={applied ? 'Marked as applied' : 'Open the application with everything ready'} done={applied} onPress={() => go(`/job/${id}/apply`)} /> : null}
         <Row icon="message-circle" title="Application questions" sub="Paste a question, get an answer" onPress={() => go(`/job/${id}/answers`)} />
-        {adEmail ? <Row icon="mail" title="Email in the ad" sub={`Send your application to ${adEmail}`} onPress={() => go(`/job/${id}/email`)} /> : null}
+        {adEmail && !caution ? <Row icon="mail" title="Email in the ad" sub={`Send your application to ${adEmail}`} onPress={() => go(`/job/${id}/email`)} /> : null}
       </View>
 
       <InterviewPrepCard job={job} />

@@ -10,7 +10,8 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { api, blockedJobSite, getDocumentUrl, isFallbackToPaste, isReadOnPhone } from '@/lib/api';
-import type { ApplicationAnswer, CvContent, JobDetail, LetterContent, WorkRightsVerdict } from '@/lib/api';
+import { askForExample, canPrepare } from '@/lib/pack';
+import type { ApplicationAnswer, CvContent, JobDetail, LetterContent } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { useColors } from '@/hooks/useColors';
 import { type } from '@/constants/typography';
@@ -57,15 +58,6 @@ type Progress = {
   questionsDone: boolean;
   applied: boolean;
 };
-
-const VERDICT_HEADLINE: Record<WorkRightsVerdict, string> = {
-  eligible: 'Work rights check passed',
-  check: 'Check requirements first',
-  not_eligible: 'Eligibility issue',
-  unknown: 'Set your work rights to check',
-};
-
-const verdictOf = (job: JobDetail) => (job.work_rights?.verdict ?? job.work_rights_verdict ?? 'unknown') as WorkRightsVerdict;
 
 export default function Chat() {
   const { session, hydrated } = useAuth();
@@ -164,11 +156,9 @@ function ChatBody() {
       say(`Done. Here’s what I found for ${detail.title || 'this role'}${detail.company ? ` at ${detail.company}` : ''}.`);
       add({ from: 'agent', kind: 'score', job: detail });
       say('I’ve saved it to your tracker.');
-      if (verdictOf(detail) === 'not_eligible' && !cvUrl) {
-        say('This one isn’t open to your visa. I can still build a CV if you want it for reference.');
-        chips([{ key: 'cv', label: 'Build it anyway' }, { key: 'next', label: 'Check another job', primary: true }]);
-      } else if (!cvUrl && (verdictOf(detail) !== 'eligible' || (detail.score ?? 0) < 3.5)) {
-        chips([{ key: 'next', label: 'Check another job', primary: true }, { key: 'cv', label: 'Build a CV anyway' }]);
+      if (!canPrepare(detail) || askForExample(detail)) {
+        chips([{key:'pack', label:askForExample(detail) ? 'Answer one question' : 'Review this job', primary:true, keep:true},
+          {key:'next', label:'Check another job'}]);
       } else {
         if (!cvUrl) say('Want me to build a CV tailored to this job?');
         offerNext();
@@ -319,7 +309,8 @@ function ChatBody() {
     (chip: Chip) => {
       const p = progress.current;
       if (chip.keep) {
-        if (chip.key === 'dl-cv' && p) void savePdf(p.id,'cv');
+        if (chip.key === 'pack' && p) router.push(`/job/${p.id}` as never);
+        else if (chip.key === 'dl-cv' && p) void savePdf(p.id,'cv');
         else if (chip.key === 'dl-letter' && p) void savePdf(p.id,'cover');
         else if (chip.key === 'stronger-cv' && p) router.push(`/job/${p.id}/cv` as never);
         else if (chip.key === 'stronger-letter' && p) router.push(`/job/${p.id}/letter` as never);
@@ -463,17 +454,17 @@ function Bubble({ msg, onChip }: { msg: Msg; onChip: (chip: Chip) => void }) {
 
 function ScoreCard({ job }: { job: JobDetail }) {
   const colors = useColors();
-  const verdict = verdictOf(job);
+
   const score = typeof job.score === 'number' ? job.score : null;
-  const preferenceColor = score === null ? colors.primary : score >= 4 ? colors.success : score >= 2.8 ? colors.warning : colors.destructive;
-  const ring = verdict === 'eligible' ? colors.success : verdict === 'check' ? colors.warning : verdict === 'not_eligible' ? colors.destructive : colors.primary;
+  const ring = job.recommendation === 'Apply' ? colors.success : job.recommendation === 'Skip' ? colors.destructive : colors.primary;
   return (
     <View style={{ alignItems: 'center', gap: 10, padding: 18, borderRadius: 22, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }}>
+      {job.profile_changed ? <Text style={[type.bodyMd,{color:colors.foreground}]}>Your profile changed since this report.</Text> : null}
       <RoleChecks job={job} />
-      <ScoreRing score={score} color={job.report?.P ? preferenceColor : ring} size={168} />
+      <ScoreRing score={score} color={ring} size={168} />
       {job.report?.P ? <Text style={[type.bodySemibold, { color: colors.navy, textAlign: 'center' }]}>{job.report.P}</Text> : null}
       {job.report?.T ? <Text style={[type.bodyMd, { color: colors.navy, textAlign: 'center' }]}>{job.report.T}</Text> : null}
-      <Text style={[job.report?.P ? type.bodyMd : type.headlineSm, { color: ring, textAlign: 'center' }]}>{(job.report?.T || job.report?.P) && verdict === 'eligible' ? 'Work rights check passed' : VERDICT_HEADLINE[verdict]}</Text>
+      <Text style={[job.report?.P ? type.bodyMd : type.headlineSm, { color: ring, textAlign: 'center' }]}>{job.recommendation ?? 'Check first'}</Text>
       {job.work_rights?.summary ? <Text style={[type.bodyMd, { color: colors.mutedForeground, textAlign: 'center' }]}>{job.work_rights.summary}</Text> : null}
       <Pressable onPress={() => router.push(`/job/${job.job_id}/verdict` as never)} accessibilityRole="link" hitSlop={8} style={{ minHeight: 44, justifyContent: 'center' }}>
         <Text style={[type.bodySemibold, { color: colors.primary }]}>Why this score</Text>
