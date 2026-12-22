@@ -31,7 +31,7 @@ const INSIGHTS_AFTER = 3;
 function rankedMatches(jobs: JobSummary[]) {
   const unique = new Map<string, JobSummary>();
   for (const job of jobs) {
-    if (job.status === 'evaluated' && job.work_rights_verdict === 'eligible' &&
+    if (job.status === 'evaluated' && job.recommendation === 'Apply' && job.work_rights_verdict === 'eligible' &&
         job.score !== null && job.score >= HIGH_MATCH && !unique.has(job.job_id)) {
       unique.set(job.job_id, job);
     }
@@ -52,7 +52,7 @@ export default function Home() {
   const stats = useMemo(
     () => ({
       evaluated: jobs.length,
-      highMatch: jobs.filter((j) => (j.score ?? 0) >= HIGH_MATCH).length,
+      highMatch: rankedMatches(jobs).length,
       cvReady: jobs.filter((j) => j.has_cv).length,
       active: jobs.filter((j) => ACTIVE.has(j.status)).length,
       followUpJobs: jobs.filter((j) => j.follow_up_due === true),
@@ -174,7 +174,7 @@ export default function Home() {
                   {shortlisting && (
                     <View style={{ gap: 8 }}>
                       <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>
-                        Unapplied roles scored 4+ with eligible work rights at the last evaluation. Check that your preferences still match.
+                        Open roles rated Apply at the last check. Older reports stay under All until checked again.
                       </Text>
                       {matches.length > 0 && (
                         <Button variant="secondary" onPress={() => setFilter(choosing ? 'shortlist' : 'choose')}>
@@ -343,7 +343,7 @@ function Pill({ label, icon, tone, colors }: { label: string; icon: keyof typeof
 }
 
 function JobCard({ job, colors, onDelete }: { job: JobSummary; colors: Colors; onDelete: () => void }) {
-  const tone = scoreTone(job.score, colors);
+  const tone = scoreTone(job.recommendation === 'Apply' ? job.score : null, colors);
   const verdict = job.work_rights_verdict ? VERDICT_PILL[job.work_rights_verdict] : null;
   const open = () => router.push(`/job/${job.job_id}`);
   const title = job.title || 'Untitled role';
@@ -352,8 +352,8 @@ function JobCard({ job, colors, onDelete }: { job: JobSummary; colors: Colors; o
   const tracked = job.status !== 'evaluated';
   // A due follow-up comes first; otherwise suggest tailoring only for a strong, eligible match.
   const followUp = !!job.follow_up_due;
-  const primaryAction = followUp || (!tracked && !job.has_cv && (job.score ?? 0) >= 3.5 && job.work_rights_verdict === 'eligible');
-  const actionLabel = followUp ? 'Follow up' : primaryAction ? 'Tailor CV' : 'Review';
+  const primaryAction = followUp || (!tracked && job.recommendation === 'Apply');
+  const actionLabel = followUp ? 'Follow up' : tracked ? 'Tracker' : job.recommendation ?? 'Check first';
   // The card body and the action button are siblings, not nested: nested
   // buttons are invalid on web and confusing for screen readers.
   return (
@@ -368,7 +368,7 @@ function JobCard({ job, colors, onDelete }: { job: JobSummary; colors: Colors; o
     >
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <View style={{ flex: 1, gap: 6 }}>
-          {verdict && (
+          {verdict && (job.work_rights_verdict !== 'eligible' || job.recommendation === 'Apply') && (
             <View style={{ flexDirection: 'row' }}>
               <Pill label={verdict.label} icon={verdict.icon} tone={verdict.tone} colors={colors} />
             </View>
@@ -400,7 +400,7 @@ function JobCard({ job, colors, onDelete }: { job: JobSummary; colors: Colors; o
         <Pressable
           onPress={open}
           accessibilityRole="button"
-          accessibilityLabel={followUp ? `Follow up on ${title}` : primaryAction ? `Tailor a CV for ${title}` : `Review ${title}`}
+          accessibilityLabel={followUp ? `Follow up on ${title}` : `${actionLabel} · ${title}`}
           style={({ pressed }) => ({
             minHeight: 44,
             paddingHorizontal: 16,

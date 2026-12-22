@@ -9,7 +9,7 @@ import type { CvContent, JobDetail } from '@/lib/api';
 import { summariseChanges, summariseMatch } from '@/lib/reportSummary';
 import { cvEditsFrom } from '@/lib/stagedEdits';
 
-// Your tailored CV, start to finish on one screen: it is built when you arrive,
+// Your tailored CV, start to finish on one screen: it is built on confirmation,
 // shown for you to read, then you add points and press Update once. See
 // DocumentFlow for the steps.
 export default function CvStep() {

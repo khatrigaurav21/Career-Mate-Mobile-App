@@ -13,7 +13,7 @@ type Step = { key: string; title: string; detail: string; done: boolean; action?
 // The best job to act on next: the highest-scoring one the user can take.
 function bestJob(jobs: JobSummary[]) {
   return [...jobs]
-    .filter((j) => j.status === 'evaluated' && j.work_rights_verdict === 'eligible' && (j.score ?? 0) >= 3.5)
+    .filter((j) => j.status === 'evaluated' && j.recommendation === 'Apply' && j.work_rights_verdict === 'eligible' && (j.score ?? 0) >= 3.5)
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
 }
 

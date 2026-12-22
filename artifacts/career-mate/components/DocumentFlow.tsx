@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -18,12 +18,12 @@ import { type } from '@/constants/typography';
 
 export type FlowSuggestion = { key: string; text: string; heading?: string; detail?: string; request?: string };
 
-type Phase = 'generating' | 'review' | 'improve' | 'saving' | 'ready';
+type Phase = 'confirm' | 'generating' | 'review' | 'improve' | 'saving' | 'ready';
 
 /**
  * One screen that takes a CV or cover letter from nothing to downloaded without
  * sending the person back and forth:
- *   generating: it is built as soon as the screen opens
+ *   confirm: generation starts only on an explicit tap
  *   review:     the finished document is shown to read, with "Looks good"
  *   improve:    points to add; each one is staged, not saved
  *   saving:     one update applies all staged points and rebuilds the PDF once
@@ -72,11 +72,11 @@ export function DocumentFlow<C>({
   const colors = useColors();
   const queryClient = useQueryClient();
   const url = getDocumentUrl(job, docKey);
-  const [phase, setPhase] = useState<Phase>(url ? 'ready' : 'generating');
+  const [phase, setPhase] = useState<Phase>(url ? 'ready' : 'confirm');
   const [staged, setStaged] = useState<Record<string, StagedEdit>>({});
   const [appliedCount, setAppliedCount] = useState(0);
   const [warnings, setWarnings] = useState<string[]>([]);
-  const started = useRef(false);
+
 
   const content = useQuery({ queryKey: [queryKey, jobId], queryFn: loadContent, enabled: !!url, retry: false });
   const refresh = () => {
@@ -95,15 +95,6 @@ export function DocumentFlow<C>({
       setPhase('review');
     },
   });
-
-  // Build it as soon as the screen opens, once.
-  useEffect(() => {
-    if (!url && !started.current) {
-      started.current = true;
-      gen.mutate();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url]);
 
   const applyAll = useMutation({
     mutationFn: async (allowExtraPage: boolean) => {
@@ -126,6 +117,18 @@ export function DocumentFlow<C>({
   const open = () => {
     if (url) void savePdf(jobId, docKey);
   };
+
+  if (phase === 'confirm' && !url) {
+    return (
+      <StepScreen eyebrow={eyebrow} title={`Prepare your ${noun}`} onBack={() => router.back()}>
+        <Text style={[type.bodyMd,{color:colors.foreground}]}>{job.recommendation ?? 'Check first'} · Confirm the role and your evidence before continuing.</Text>
+        {job.example?.kind === 'direct' ? <Text style={[type.bodyMd,{color:colors.foreground}]}>Your example · {job.example.text}</Text> : null}
+        <Text style={[type.bodyMd,{color:colors.mutedForeground}]}>Generating uses AI and may incur usage charges. Review the draft before sharing.</Text>
+        <Button onPress={() => { setPhase('generating'); gen.mutate(); }}>{`Generate ${noun}`}</Button>
+        <Button variant="secondary" onPress={() => router.back()}>Go back</Button>
+      </StepScreen>
+    );
+  }
 
   // 1. Building
   if (phase === 'generating' || phase === 'saving') {

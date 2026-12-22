@@ -197,7 +197,9 @@ export type CareerInsights = {
   created_at: string;
 };
 
+export type ApplicationExample = { kind: 'direct' | 'related' | 'skip'; text: string; prompt: string; at: string };
 export type JobSummary = {
+  recommendation?: 'Apply' | 'Stretch' | 'Skip' | 'Check first' | 'In progress' | 'Closed';
   job_id: string;
   company: string | null;
   title: string | null;
@@ -211,6 +213,10 @@ export type JobSummary = {
 };
 
 export type JobDetail = JobSummary & {
+  profile_changed?: boolean;
+  evaluation_id?: string;
+  example?: ApplicationExample;
+  question?: string;
   checks?: {
     listing: string[]; company: string[]; deadlines: {text:string;source?:string}[]; risks: string[];
     expired: boolean; soon: boolean; previous?: number; change?: string; possibleDuplicate?: boolean;
@@ -520,6 +526,8 @@ export const api = {
         },
       );
     })(),
+  saveExample: (id: string, evaluation_id: string, kind: ApplicationExample['kind'], text: string) =>
+    request<{example: ApplicationExample}>(`/jobs/${encodeURIComponent(id)}/example`, { method: 'PUT', body: { evaluation_id, kind, text } }),
   getJob: (id: string) => request<JobDetail>(`/jobs/${encodeURIComponent(id)}`),
   setJobPreferences: (job_search: JobPreferences) =>
     request<{ job_search: JobPreferences }>('/profile/job-preferences', { method: 'PUT', body: { job_search } }),
