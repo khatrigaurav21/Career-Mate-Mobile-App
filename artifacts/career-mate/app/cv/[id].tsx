@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Linking, Pressable, Text, View } from 'react-native';
+import { savePdf } from '@/lib/savePdf';
+import { Pressable, Text, View } from 'react-native';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Feather } from '@expo/vector-icons';
@@ -185,7 +186,7 @@ export default function EditCv() {
       onBack={goBack}
       showHome={false}
       primary={saved ? { label: 'Back to your CV', onPress: () => router.replace(`/job/${id}/cv`) } : { label: 'Save changes', icon: 'check', onPress: () => save.mutate(), loading: save.isPending, disabled: !dirty }}
-      secondary={saved && savedPdf ? { label: 'Open the PDF', icon: 'download', onPress: () => void Linking.openURL(savedPdf) } : undefined}
+      secondary={saved && savedPdf ? { label: 'Save the PDF', icon: 'download', onPress: () => void savePdf(id, 'cv') } : undefined}
     >
       <View style={{ gap: 10 }}>
         {reviewRow('Summary', draft.summary ? draft.summary.slice(0, 70) + (draft.summary.length > 70 ? '…' : '') : 'Empty', 0)}

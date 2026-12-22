@@ -1,5 +1,7 @@
 import React from 'react';
-import { Linking, Pressable, Share, Text, View } from 'react-native';
+import { savePdf } from '@/lib/savePdf';
+import { RoleChecks } from '@/components/RoleChecks';
+import { Linking, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { Feather } from '@expo/vector-icons';
@@ -16,9 +18,9 @@ import { findAdEmail } from '@/lib/adContact';
 import { type } from '@/constants/typography';
 
 const VERDICT_HEADLINE: Record<WorkRightsVerdict, string> = {
-  eligible: 'Yes, you can take this job',
-  check: 'Check your visa first',
-  not_eligible: 'Not allowed on your visa',
+  eligible: 'Work rights check passed',
+  check: 'Check requirements first',
+  not_eligible: 'Eligibility issue',
   unknown: 'Set your work rights to check',
 };
 
@@ -40,6 +42,7 @@ function Result({ job, id }: { job: JobDetail; id: string }) {
   const ringColor = verdict === 'eligible' ? colors.success : verdict === 'check' ? colors.warning : verdict === 'not_eligible' ? colors.destructive : colors.primary;
 
   // One button that always moves the application forward.
+  const caution = verdict !== 'eligible' || (score ?? 0) < 3.5;
   const next = !cvUrl
     ? { label: verdict === 'not_eligible' ? 'Start anyway' : 'Start application', to: `/job/${id}/cv` }
     : !coverUrl
@@ -62,7 +65,7 @@ function Result({ job, id }: { job: JobDetail; id: string }) {
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <IconButton icon="home" onPress={() => router.replace('/(tabs)')} label="Go to home" />
           {cvUrl ? (
-            <IconButton icon="share-2" onPress={() => void Share.share({ title: `${job.title || 'Tailored'} CV`, message: cvUrl, url: cvUrl }).catch(() => {})} label="Share tailored CV" />
+            <IconButton icon="download" onPress={() => void savePdf(id,'cv')} label="Save tailored CV" />
           ) : null}
           <IconButton icon="trash-2" onPress={() => { if (!isDeleting) confirmDelete(job, () => router.back()); }} label="Delete job" />
         </View>
@@ -83,7 +86,13 @@ function Result({ job, id }: { job: JobDetail; id: string }) {
         ) : null}
       </View>
 
-      {next ? <Button onPress={() => go(next.to)} icon="arrow-right" style={{ minHeight: 58, borderRadius: 18 }}>{next.label}</Button> : null}
+      <RoleChecks job={job} />
+      {caution && !applied ? (
+        <Button onPress={() => router.replace('/(tabs)/submit')} icon="arrow-right">
+          {job.checks?.expired || verdict === 'not_eligible' || (score ?? 5) <= 2.5 ? 'Skip and check another job' : 'Check another job'}
+        </Button>
+      ) : null}
+      {next ? <Button variant={caution ? 'secondary' : 'primary'} onPress={() => go(next.to)} icon="arrow-right" style={{ minHeight: 58, borderRadius: 18 }}>{caution && !cvUrl ? 'Build a CV anyway' : next.label}</Button> : null}
 
       <View style={{ gap: 10 }}>
         <Row icon="help-circle" title="Why this score" sub="Where you match and where you fall short" onPress={() => go(`/job/${id}/verdict`)} />

@@ -56,6 +56,7 @@ export default function ReadAd() {
       // Keep the link the user gave as the job's source, not wherever they
       // may have clicked to inside the browser.
       const evaluated = await api.evaluateCaptured(result.ad.text, safeUrl ?? result.ad.url);
+      void queryClient.invalidateQueries({ queryKey: ['job', evaluated.job_id] });
       void queryClient.invalidateQueries({ queryKey: ['pipeline'] });
       // Opened from the chat: go back to that conversation with the job, so it
       // carries on from the score. Otherwise show the result screen as before.

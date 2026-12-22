@@ -3,7 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, ErrorNotice, Field, LoadingNotice, ScoreFraction, SectionEyebrow } from '@/components/ui';
@@ -44,6 +44,7 @@ export default function SubmitJob() {
   const { sharedUrl, sharedText, shareId } = useLocalSearchParams<{ sharedUrl?: string; sharedText?: string; shareId?: string }>();
   const [entry, setEntry] = useState('');
   const [file, setFile] = useState<DocumentPicker.DocumentPickerAsset | null>(null);
+  const [employerUrl, setEmployerUrl] = useState('');
   const [seekTitle, setSeekTitle] = useState('');
   const [seekCompany, setSeekCompany] = useState('');
   // Seek/Indeed: by default the ad opens on the phone. Searching for the
@@ -53,6 +54,7 @@ export default function SubmitJob() {
   const [error, setError] = useState('');
   // The chat is the main way in; the paste-a-link form stays one tap away.
   const [showForm, setShowForm] = useState(false);
+  const queryClient = useQueryClient();
   const pipeline = useQuery({ queryKey: ['pipeline'], queryFn: api.getPipeline, enabled: !!session });
   const recent = (pipeline.data?.jobs ?? []).slice(0, 3);
   const workRights = (profile?.preferences?.work_rights as WorkRights | undefined) ?? null;
@@ -65,6 +67,7 @@ export default function SubmitJob() {
   // The Evaluate tab stays mounted, so apply every newly received share.
   useEffect(() => {
     if (!shareId || (!sharedUrl && !sharedText)) return;
+    setEmployerUrl('');
     setEntry(sharedUrl ?? sharedText ?? '');
     setShowForm(true);
     setFile(null);
@@ -75,6 +78,7 @@ export default function SubmitJob() {
   const resetForm = () => {
     setEntry('');
     setFile(null);
+    setEmployerUrl('');
     setSeekTitle('');
     setSeekCompany('');
     setSearchInstead(false);
@@ -130,7 +134,9 @@ export default function SubmitJob() {
         ? await api.evaluateFile(file.uri, file.name, file.mimeType)
         : read.kind === 'link'
           ? await api.evaluateUrl(url, withHints ? { job_title: seekTitle.trim(), job_company: seekCompany.trim() } : undefined)
-          : await api.evaluateText(read.kind === 'text' ? read.text : '');
+          : await api.evaluateText(read.kind === 'text' ? read.text : '', employerUrl.trim() || undefined);
+      void queryClient.invalidateQueries({ queryKey: ['job', result.job_id] });
+      void queryClient.invalidateQueries({ queryKey: ['pipeline'] });
       resetForm();
       router.push(`/job/${result.job_id}`);
     } catch (submitError) {
@@ -232,6 +238,9 @@ export default function SubmitJob() {
               <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>{file ? 'Choose a different file' : 'Upload a file instead'}</Text>
             </Pressable>
           </View>
+          {!file && read.kind === 'text' && (
+            <Field placeholder="Employer job URL to compare (optional)" value={employerUrl} onChangeText={setEmployerUrl} autoCapitalize="none" accessibilityLabel="Employer job URL to compare with the pasted listing" />
+          )}
           {!file && read.kind !== 'empty' && <Detected read={read} blockedSite={blockedSite} colors={colors} />}
           {blockedSite && !file && (
             searchInstead ? (

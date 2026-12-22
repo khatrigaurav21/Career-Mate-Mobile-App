@@ -21,7 +21,7 @@ export default function GapsStep() {
 function GapsBody({ job, id }: { job: JobDetail; id: string }) {
   const colors = useColors();
   useMarkSeen(id, 'fit');
-  const { gaps, counts } = summariseMatch(job.report?.B);
+  const { gaps, counts } = summariseMatch(job.report?.B, job.checks?.rows);
   return (
     <StepScreen
       eyebrow={[job.title, job.company].filter(Boolean).join(' · ') || 'This job'}
@@ -48,7 +48,7 @@ function GapsBody({ job, id }: { job: JobDetail; id: string }) {
       ) : counts.strong > 0 ? (
         <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>No gaps found against the requirements in this ad.</Text>
       ) : (
-        <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>We couldn’t split this report into gaps. Open the full report to read it.</Text>
+        <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>No confirmed gap analysis available here. Check the full report against the ad.</Text>
       )}
       {gaps.length > 0 ? (
         <Text style={[type.labelCaption, { color: colors.mutedForeground }]}>Once your CV is made, we’ll show what you can add to cover these.</Text>

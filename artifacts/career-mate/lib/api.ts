@@ -211,6 +211,11 @@ export type JobSummary = {
 };
 
 export type JobDetail = JobSummary & {
+  checks?: {
+    listing: string[]; company: string[]; deadlines: {text:string;source?:string}[]; risks: string[];
+    expired: boolean; soon: boolean; previous?: number; change?: string; possibleDuplicate?: boolean;
+    rows: {requirement:string; detail:string; kind:'strong'|'partial'|'missing'}[];
+  } | null;
   report: Record<string, string>;
   last_follow_up_at?: string | null;
   events?: JobEvent[];
@@ -493,10 +498,10 @@ export const api = {
       '/evaluate',
       { method: 'POST', body: { job_description, job_url } },
     ),
-  evaluateText: (job_description: string) =>
+  evaluateText: (job_description: string, employer_url?: string) =>
     request<{ job_id: string; score: number; report: Record<string, string> }>(
       '/evaluate',
-      { method: 'POST', body: { job_description } },
+      { method: 'POST', body: { job_description, employer_url } },
     ),
   evaluateFile: (uri: string, name: string, type?: string) =>
     (async () => {

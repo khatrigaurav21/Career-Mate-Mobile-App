@@ -4,7 +4,8 @@ import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
-import * as WebBrowser from 'expo-web-browser';
+import { savePdf } from '@/lib/savePdf';
+import { RoleChecks } from '@/components/RoleChecks';
 import { Feather } from '@expo/vector-icons';
 import { JobGate } from '@/components/JobGate';
 import { StepScreen } from '@/components/StepScreen';
@@ -59,6 +60,7 @@ function ApplyBody({ job, id }: { job: JobDetail; id: string }) {
       primary={adUrl ? { label: 'Open the application', icon: 'external-link', onPress: openAd } : { label: 'Back to this job', onPress: () => router.replace(`/job/${id}`) }}
       secondary={{ label: 'Application questions', onPress: () => router.push(`/job/${id}/answers`) }}
     >
+      <RoleChecks job={job} />
       {askApplied && job.status === 'evaluated' ? <AppliedPrompt jobId={job.job_id} onDone={() => setAskApplied(false)} /> : null}
 
       <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>
@@ -67,8 +69,8 @@ function ApplyBody({ job, id }: { job: JobDetail; id: string }) {
 
       <View style={{ gap: 10, padding: 16, borderRadius: 20, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }}>
         <Text style={[type.titleCard, { color: colors.navy }]}>Attach these</Text>
-        <FileRow icon="file-text" label="Tailored CV" url={cvUrl} makeLabel="Make my CV" onMake={() => router.push(`/job/${id}/cv`)} />
-        <FileRow icon="edit-3" label="Cover letter" url={coverUrl} makeLabel="Make my letter" onMake={() => router.push(`/job/${id}/letter`)} />
+        <FileRow onSave={() => void savePdf(id, 'cv')} icon="file-text" label="Tailored CV" url={cvUrl} makeLabel="Make my CV" onMake={() => router.push(`/job/${id}/cv`)} />
+        <FileRow onSave={() => void savePdf(id, 'cover')} icon="edit-3" label="Cover letter" url={coverUrl} makeLabel="Make my letter" onMake={() => router.push(`/job/${id}/letter`)} />
         {coverUrl ? (
           <>
             <Text style={[type.labelCaption, { color: colors.mutedForeground }]}>
@@ -98,14 +100,14 @@ function ApplyBody({ job, id }: { job: JobDetail; id: string }) {
   );
 }
 
-function FileRow({ icon, label, url, makeLabel, onMake }: { icon: keyof typeof Feather.glyphMap; label: string; url: string | null; makeLabel: string; onMake: () => void }) {
+function FileRow({ icon, label, url, makeLabel, onMake, onSave }: { onSave: () => void; icon: keyof typeof Feather.glyphMap; label: string; url: string | null; makeLabel: string; onMake: () => void }) {
   const colors = useColors();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52 }}>
       <Feather name={icon} size={20} color={url ? colors.success : colors.mutedForeground} />
       <Text style={[type.bodySemibold, { color: colors.foreground, flex: 1 }]}>{label}</Text>
       {url ? (
-        <Button variant="secondary" onPress={() => void WebBrowser.openBrowserAsync(url).catch(() => Linking.openURL(url))}>Open</Button>
+        <Button variant="secondary" onPress={onSave}>Save PDF</Button>
       ) : (
         <Button variant="secondary" onPress={onMake}>{makeLabel}</Button>
       )}

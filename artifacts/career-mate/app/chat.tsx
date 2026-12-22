@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import * as WebBrowser from 'expo-web-browser';
+import { savePdf } from '@/lib/savePdf';
+import { RoleChecks } from '@/components/RoleChecks';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { Feather } from '@expo/vector-icons';
@@ -58,9 +59,9 @@ type Progress = {
 };
 
 const VERDICT_HEADLINE: Record<WorkRightsVerdict, string> = {
-  eligible: 'Yes, you can take this job',
-  check: 'Check your visa first',
-  not_eligible: 'Not allowed on your visa',
+  eligible: 'Work rights check passed',
+  check: 'Check requirements first',
+  not_eligible: 'Eligibility issue',
   unknown: 'Set your work rights to check',
 };
 
@@ -166,7 +167,7 @@ function ChatBody() {
       if (verdictOf(detail) === 'not_eligible' && !cvUrl) {
         say('This one isn’t open to your visa. I can still build a CV if you want it for reference.');
         chips([{ key: 'cv', label: 'Build it anyway' }, { key: 'next', label: 'Check another job', primary: true }]);
-      } else if (!cvUrl && (detail.report?.T || detail.report?.P) && typeof detail.score === 'number' && detail.score < 3.5) {
+      } else if (!cvUrl && (verdictOf(detail) !== 'eligible' || (detail.score ?? 0) < 3.5)) {
         chips([{ key: 'next', label: 'Check another job', primary: true }, { key: 'cv', label: 'Build a CV anyway' }]);
       } else {
         if (!cvUrl) say('Want me to build a CV tailored to this job?');
@@ -317,12 +318,9 @@ function ChatBody() {
   const onChip = useCallback(
     (chip: Chip) => {
       const p = progress.current;
-      const openPdf = (url: string | null) => {
-        if (url) void WebBrowser.openBrowserAsync(url).catch(() => Linking.openURL(url));
-      };
       if (chip.keep) {
-        if (chip.key === 'dl-cv') openPdf(p?.cvUrl ?? null);
-        else if (chip.key === 'dl-letter') openPdf(p?.letterUrl ?? null);
+        if (chip.key === 'dl-cv' && p) void savePdf(p.id,'cv');
+        else if (chip.key === 'dl-letter' && p) void savePdf(p.id,'cover');
         else if (chip.key === 'stronger-cv' && p) router.push(`/job/${p.id}/cv` as never);
         else if (chip.key === 'stronger-letter' && p) router.push(`/job/${p.id}/letter` as never);
         return;
@@ -471,6 +469,7 @@ function ScoreCard({ job }: { job: JobDetail }) {
   const ring = verdict === 'eligible' ? colors.success : verdict === 'check' ? colors.warning : verdict === 'not_eligible' ? colors.destructive : colors.primary;
   return (
     <View style={{ alignItems: 'center', gap: 10, padding: 18, borderRadius: 22, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }}>
+      <RoleChecks job={job} />
       <ScoreRing score={score} color={job.report?.P ? preferenceColor : ring} size={168} />
       {job.report?.P ? <Text style={[type.bodySemibold, { color: colors.navy, textAlign: 'center' }]}>{job.report.P}</Text> : null}
       {job.report?.T ? <Text style={[type.bodyMd, { color: colors.navy, textAlign: 'center' }]}>{job.report.T}</Text> : null}

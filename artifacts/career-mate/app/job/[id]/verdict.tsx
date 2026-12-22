@@ -1,3 +1,4 @@
+import { RoleChecks } from '@/components/RoleChecks';
 import React from 'react';
 import { router } from 'expo-router';
 import { JobGate } from '@/components/JobGate';
@@ -21,6 +22,7 @@ function VerdictBody({ job, id }: { job: JobDetail; id: string }) {
       progress={{ step: 1, of: 4 }}
       primary={{ label: 'Next: how well you fit', onPress: () => router.push(`/job/${id}/fit`) }}
     >
+      <RoleChecks job={job} />
       <WorkRightsCheck job={job} />
     </StepScreen>
   );

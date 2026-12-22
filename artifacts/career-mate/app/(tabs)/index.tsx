@@ -322,8 +322,8 @@ function scoreTone(score: number | null, colors: Colors) {
 
 const VERDICT_PILL: Record<WorkRightsVerdict, { label: string; icon: keyof typeof Feather.glyphMap; tone: 'good' | 'mid' | 'bad' | 'neutral' }> = {
   eligible: { label: 'Eligible', icon: 'check-circle', tone: 'good' },
-  check: { label: 'Check visa', icon: 'alert-triangle', tone: 'mid' },
-  not_eligible: { label: 'Not on your visa', icon: 'x-circle', tone: 'bad' },
+  check: { label: 'Check first', icon: 'alert-triangle', tone: 'mid' },
+  not_eligible: { label: 'Not eligible', icon: 'x-circle', tone: 'bad' },
   unknown: { label: 'Work rights not set', icon: 'help-circle', tone: 'neutral' },
 };
 

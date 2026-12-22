@@ -18,7 +18,7 @@ export default function CvStep() {
 
 function CvBody({ job, id }: { job: JobDetail; id: string }) {
   const changes = summariseChanges(job.report?.E);
-  const gaps = summariseMatch(job.report?.B).gaps.slice(0, 4);
+  const gaps = summariseMatch(job.report?.B, job.checks?.rows).gaps.slice(0, 4);
   const suggestions: FlowSuggestion[] = [
     ...changes.map((text, i) => ({ key: `c${i}`, text })),
     ...gaps.map((row, i) => ({

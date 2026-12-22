@@ -32,8 +32,12 @@ function shorten(text: string, max = 140) {
   return cut.slice(0, Math.max(cut.lastIndexOf(' '), 60)).replace(/[,;:.\s]+$/, '') + '…';
 }
 
-export function summariseMatch(sectionB?: string): { strong: MatchRow[]; gaps: MatchRow[]; counts: Record<MatchKind, number> } {
+export function summariseMatch(sectionB?: string, structured?: MatchRow[]): { strong: MatchRow[]; gaps: MatchRow[]; counts: Record<MatchKind, number> } {
   const counts: Record<MatchKind, number> = { strong: 0, partial: 0, missing: 0 };
+  if (structured?.length) {
+    for (const row of structured) counts[row.kind]++;
+    return { strong: structured.filter(r=>r.kind === 'strong'), gaps: structured.filter(r=>r.kind !== 'strong'), counts };
+  }
   const table = parseReport(sectionB ?? '').find((b): b is TableBlock => b.kind === 'table');
   if (!table) return { strong: [], gaps: [], counts };
 
