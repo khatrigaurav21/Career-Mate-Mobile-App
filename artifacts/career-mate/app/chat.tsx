@@ -1,3 +1,5 @@
+import { CvReview, draftFrom } from '@/components/CvReview';
+import { StepScreen } from '@/components/StepScreen';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
@@ -74,6 +76,7 @@ function ChatBody() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [phase, setPhase] = useState<Phase>('ask');
   const [draft, setDraft] = useState('');
+  const [review,setReview]=useState<{error:unknown;job:string} | null>(null);
   const idRef = useRef(0);
   const scrollRef = useRef<ScrollView>(null);
   const progress = useRef<Progress | null>(null);
@@ -242,8 +245,8 @@ function ChatBody() {
     const working = add({ from: 'agent', kind: 'working', label: 'Building your CV. Picking your strongest matches, writing the draft, then laying it out. About a minute.' });
     try {
       const made = await api.generateCv(p.id);
-      const { content } = await api.getCv(p.id);
       p.cvUrl = made.pdf_url;
+      const { content } = await api.getCv(p.id);
       refreshJob(p.id);
       remove(working);
       say('Your CV is ready. Have a read:');
@@ -252,6 +255,16 @@ function ChatBody() {
       offerNext();
     } catch (error) {
       remove(working);
+      if (draftFrom(error)) {
+        setReview({error,job:p.id});
+        return;
+      }
+      if (p.cvUrl) {
+        refreshJob(p.id);
+        say('Your CV was saved. Reopen the job to read it.');
+        chips([{key:'pack',label:'Open job',keep:true,primary:true},{key:'next',label:'Check another job'}]);
+        return;
+      }
       say(error instanceof Error ? `I couldn’t build the CV: ${error.message}` : 'I couldn’t build the CV just now.');
       chips([{ key: 'cv', label: 'Try again', primary: true }, { key: 'next', label: 'Check another job' }]);
     }
@@ -358,6 +371,22 @@ function ChatBody() {
     const copied = (await Clipboard.getStringAsync()).trim();
     if (copied) setDraft(copied);
   };
+
+  const held = draftFrom(review?.error);
+  if (review && held) return <StepScreen title="Check your CV" eyebrow="Application draft" onBack={()=>{
+    setReview(null);
+    say('Draft discarded.');
+    chips([{key:'pack',label:'Open job',keep:true},{key:'next',label:'Check another job'}]);
+  }}>
+    <CvReview draft={held} error={review.error} jobId={review.job} onSaved={saved=>{
+      setReview(null);
+      if (progress.current?.id!==review.job) return;
+      progress.current.cvUrl=saved.pdf_url;
+      add({from:'agent',kind:'cv',content:saved.content});
+      if (saved.warnings?.length) say(saved.warnings[0]);
+      offerNext();
+    }}/>
+  </StepScreen>;
 
   const canType = phase === 'ask' || phase === 'question';
 

@@ -19,6 +19,15 @@ export function RoleChecks({job}: {job: JobDetail}) {
   ].filter(Boolean);
   return (
     <View style={{padding: 14, gap: 6, borderRadius: 14, backgroundColor: checks.risks.length || checks.expired ? colors.warningSoft : colors.muted}}>
+      {checks.fit && <>
+        <Text accessibilityRole="header" style={[type.headlineSm,{color:colors.navy}]}>How the score was calculated</Text>
+        {checks.fit.parts.map(part=><View key={part.key} style={{gap:2}}>
+          <Text style={[type.bodySemibold,{color:colors.foreground}]}>{({skills:'Skills',experience:'Experience',behaviour:'Work habits',career:'Career direction'} as Record<string,string>)[part.key]} · {part.weight}% · {part.rating}/5</Text>
+          <Text style={[type.bodyMd,{color:colors.foreground}]}>{part.reason}</Text>
+        </View>)}
+        <Text style={[type.bodySemibold,{color:colors.foreground}]}>Weighted fit {checks.fit.score}/5{job.score !== checks.fit.score ? ' · After checks '+job.score+'/5' : ''}</Text>
+        {job.score !== checks.fit.score && <Text style={[type.bodyMd,{color:colors.foreground}]}>{[job.report?.T,job.report?.P,job.work_rights?.summary].filter(Boolean).join('\n') || 'Review the job requirements before applying.'}</Text>}
+      </>}
       {lines.map((line,i)=><Text key={i} style={[type.bodyMd,{color:colors.foreground}]}>{line}</Text>)}
     </View>
   );

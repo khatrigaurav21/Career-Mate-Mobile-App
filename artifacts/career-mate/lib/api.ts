@@ -72,6 +72,7 @@ export const LETTER_TONES: { key: LetterTone; label: string; hint: string }[] = 
 // The structured CV behind a generated PDF. Only the wording is editable:
 // jobs, employers, dates and the rest stay as generated.
 export type CvNotes = { strongest_matches?: string[]; unsupported_requirements?: string[]; questions?: string[] };
+export type CvDraft = {content:CvContent; signature:string; expires:number};
 export type CvContent = {
   notes?: CvNotes;
   contact_line?: string;
@@ -218,6 +219,7 @@ export type JobDetail = JobSummary & {
   example?: ApplicationExample;
   question?: string;
   checks?: {
+    fit?: {score:number;parts:{key:string;weight:number;rating:number;reason:string}[]};
     listing: string[]; company: string[]; deadlines: {text:string;source?:string}[]; risks: string[];
     expired: boolean; soon: boolean; previous?: number; change?: string; possibleDuplicate?: boolean;
     rows: {requirement:string; detail:string; kind:'strong'|'partial'|'missing'}[];
@@ -559,6 +561,9 @@ export const api = {
   buildInsights: () => request<{ insights: CareerInsights }>('/profile/insights', { method: 'POST', body: {} }),
   buildInterviewPrep: (id: string) =>
     request<{ job_id: string; interview_prep: InterviewPrep }>(`/jobs/${encodeURIComponent(id)}/interview-prep`, { method: 'POST', body: {} }),
+  reviewCv: (id: string, draft: CvDraft, edits: CvEdits, allow_extra_page: boolean) =>
+    request<{pdf_url:string;content:CvContent;warnings:string[]}>(`/jobs/${encodeURIComponent(id)}/cv/review`,
+      {method:'PUT',body:{draft,edits,allow_extra_page}}),
   generateCv: (job_id: string) =>
     request<{
       pdf_url: string;
@@ -568,7 +573,7 @@ export const api = {
       ats_grade: string;
       notes?: CvNotes | null;
       warnings: string[];
-    }>('/cv/generate', { method: 'POST', body: { job_id } }),
+    }>('/cv/generate', { method: 'POST', body: { job_id, review_draft: true } }),
   generateCoverLetter: (job_id: string, tone?: LetterTone) =>
     request<{
       pdf_url: string;
