@@ -1,3 +1,4 @@
+import { CvReview, draftFrom } from '@/components/CvReview';
 import React, { useEffect, useMemo, useState } from 'react';
 import { savePdf } from '@/lib/savePdf';
 import { Pressable, Text, View } from 'react-native';
@@ -63,6 +64,8 @@ export default function EditCv() {
   });
   // CVs made before editing existed have a PDF but no editable content.
   const remake = useMutation({
+    gcTime: 0,
+    retry: false,
     mutationFn: () => api.generateCv(id),
     onSuccess: () => {
       setDraft(null);
@@ -72,6 +75,14 @@ export default function EditCv() {
   });
 
   if (hydrated && !session) return <Redirect href="/" />;
+  const held=draftFrom(remake.error);
+  if(held) return <StepScreen title="Check your CV" eyebrow="Application draft" onBack={()=>router.back()}>
+    <CvReview jobId={id} draft={held} error={remake.error} onSaved={saved=>{
+      setDraft(toDraft(saved.content));
+      setSavedPdf(saved.pdf_url);
+      remake.reset();
+    }}/>
+  </StepScreen>;
   const header = <PageHeader eyebrow="Your CV" title="Review and edit" subtitle="Change any wording. Your jobs, employers and dates stay exactly as they are." onBack={() => router.back()} />;
 
   if (!hydrated || cv.isLoading) return <Screen scroll={false}><LoadingState title="Opening your CV" detail="Getting the text ready to edit." /></Screen>;
@@ -88,7 +99,7 @@ export default function EditCv() {
         ) : (
           <Button variant="secondary" icon="refresh-cw" onPress={() => void cv.refetch()}>Try again</Button>
         )}
-        {remake.isError ? <ErrorNotice message={isApiError(remake.error) && remake.error.status === 429 ? remake.error.message : 'We couldn’t create the CV. You can try again.'} /> : null}
+        {remake.isError ? <ErrorNotice message={isApiError(remake.error) && [422,429].includes(remake.error.status) ? remake.error.message : 'We couldn’t create the CV. You can try again.'} /> : null}
       </Screen>
     );
   }

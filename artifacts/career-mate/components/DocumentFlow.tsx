@@ -1,3 +1,4 @@
+import { CvReview, draftFrom } from '@/components/CvReview';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { router } from 'expo-router';
@@ -86,6 +87,8 @@ export function DocumentFlow<C>({
   };
 
   const gen = useMutation({
+    gcTime: 0,
+    retry: false,
     mutationFn: generate,
     onSuccess: (data) => {
       setWarnings(((data as { warnings?: string[] } | null)?.warnings) ?? []);
@@ -129,6 +132,15 @@ export function DocumentFlow<C>({
       </StepScreen>
     );
   }
+
+  const held = docKey === 'cv' && phase === 'generating' && draftFrom(gen.error);
+  if (held) return <StepScreen eyebrow={eyebrow} title="Check your CV" onBack={()=>router.back()}>
+    <CvReview key={held.signature} jobId={jobId} draft={held} error={gen.error} onSaved={saved=>{
+      gen.reset();
+      setWarnings(saved.warnings);
+      setPhase('review');
+    }}/>
+  </StepScreen>;
 
   // 1. Building
   if (phase === 'generating' || phase === 'saving') {
