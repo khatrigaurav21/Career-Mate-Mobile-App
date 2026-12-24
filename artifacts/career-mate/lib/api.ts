@@ -214,6 +214,7 @@ export type JobSummary = {
 };
 
 export type JobDetail = JobSummary & {
+  raw_description?: string;
   profile_changed?: boolean;
   evaluation_id?: string;
   example?: ApplicationExample;
@@ -222,7 +223,7 @@ export type JobDetail = JobSummary & {
     fit?: {score:number;parts:{key:string;weight:number;rating:number;reason:string}[]};
     listing: string[]; company: string[]; deadlines: {text:string;source?:string}[]; risks: string[];
     expired: boolean; soon: boolean; previous?: number; change?: string; possibleDuplicate?: boolean;
-    rows: {requirement:string; detail:string; kind:'strong'|'partial'|'missing'}[];
+    rows: {requirement:string; signal?:string; detail:string; kind:'strong'|'partial'|'missing'}[];
   } | null;
   report: Record<string, string>;
   last_follow_up_at?: string | null;
@@ -474,7 +475,7 @@ export const api = {
     }),
   /** Recent roles read from the CV, newest first, to ask about each. */
   getProfileRoles: () => request<{ roles: string[] }>('/profile/roles'),
-  saveProfileDetails: (details: ProfileDetails) =>
+  saveProfileDetails: (details: ProfileDetails & {expected_details?: ProfileDetails|null;profile_id?:string}) =>
     request<{ details: ProfileDetails }>('/profile/details', { method: 'PUT', body: details }),
   getProfile: (token?: string | null) => request<Profile>('/profile', { token }),
   uploadProfile: (uri: string, name: string, type?: string) =>

@@ -46,7 +46,8 @@ export default function DetailsScreen() {
     setError('');
     try {
       await api.saveProfileDetails({
-        roles: labels.map((label) => ({ label, ...get(label) })),
+        expected_details: saved, profile_id:profile?.profile_id,
+        roles: [...labels.map((label) => ({ label, ...get(label) })), ...(saved?.roles??[]).filter(role=>!labels.includes(role.label))],
         extras: extrasText,
       });
       await refreshProfile();

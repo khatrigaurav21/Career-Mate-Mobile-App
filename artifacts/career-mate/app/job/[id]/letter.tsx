@@ -2,14 +2,12 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { JobGate } from '@/components/JobGate';
 import { DocumentFlow } from '@/components/DocumentFlow';
-import type { FlowSuggestion } from '@/components/DocumentFlow';
 import { LetterPreview } from '@/components/DocumentPreview';
 import { ToneChooser } from '@/components/ToneChooser';
 import { CoverLetterText } from '@/components/CoverLetterText';
 import { Button } from '@/components/ui';
 import { api, getDocumentUrl } from '@/lib/api';
 import type { JobDetail, LetterContent, LetterTone } from '@/lib/api';
-import { summariseChanges, summariseMatch } from '@/lib/reportSummary';
 import { letterEditsFrom } from '@/lib/stagedEdits';
 
 // Your cover letter, start to finish on one screen, the same way as the CV: it
@@ -21,19 +19,6 @@ export default function LetterStep() {
 
 function LetterBody({ job, id }: { job: JobDetail; id: string }) {
   const [tone, setTone] = useState<LetterTone>('professional');
-  const gaps = summariseMatch(job.report?.B, job.checks?.rows).gaps.slice(0, 3);
-  const ideas = summariseChanges(job.report?.E).slice(0, 3);
-  const suggestions: FlowSuggestion[] = [
-    ...gaps.map((row, i) => ({
-      key: `g${i}`,
-      text: row.requirement,
-      heading: `${row.requirement} (${row.kind === 'missing' ? 'missing' : 'partial'})`,
-      detail: row.detail,
-      request: `Add a line to the cover letter that connects the candidate's real experience to this requirement, using only what their profile supports: ${row.requirement}. ${row.detail}`.slice(0, 780),
-    })),
-    ...ideas.map((text, i) => ({ key: `i${i}`, text })),
-  ];
-
   return (
     <DocumentFlow<LetterContent>
       job={job}
@@ -45,7 +30,6 @@ function LetterBody({ job, id }: { job: JobDetail; id: string }) {
       loadContent={() => api.getCoverLetter(id)}
       save={(content, staged) => api.saveCoverLetter(id, letterEditsFrom(content, staged))}
       renderPreview={(content) => <LetterPreview content={content} />}
-      suggestions={suggestions}
       suggestionDoc="letter"
       nextLabel="Next: apply"
       nextTo={`/job/${id}/apply`}
