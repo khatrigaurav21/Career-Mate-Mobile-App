@@ -1,12 +1,10 @@
 import React from 'react';
 import { JobGate } from '@/components/JobGate';
 import { DocumentFlow } from '@/components/DocumentFlow';
-import type { FlowSuggestion } from '@/components/DocumentFlow';
 import { CvPreview } from '@/components/DocumentPreview';
 import { CvNotes } from '@/components/CvNotes';
 import { api } from '@/lib/api';
 import type { CvContent, JobDetail } from '@/lib/api';
-import { summariseChanges, summariseMatch } from '@/lib/reportSummary';
 import { cvEditsFrom } from '@/lib/stagedEdits';
 
 // Your tailored CV, start to finish on one screen: it is built on confirmation,
@@ -17,19 +15,6 @@ export default function CvStep() {
 }
 
 function CvBody({ job, id }: { job: JobDetail; id: string }) {
-  const changes = summariseChanges(job.report?.E);
-  const gaps = summariseMatch(job.report?.B, job.checks?.rows).gaps.slice(0, 4);
-  const suggestions: FlowSuggestion[] = [
-    ...changes.map((text, i) => ({ key: `c${i}`, text })),
-    ...gaps.map((row, i) => ({
-      key: `g${i}`,
-      text: row.requirement,
-      heading: `${row.requirement} (${row.kind === 'missing' ? 'missing' : 'partial'})`,
-      detail: row.detail,
-      request: `Show evidence that the candidate meets this requirement, using only what their profile supports: ${row.requirement}. ${row.detail}`.slice(0, 780),
-    })),
-  ];
-
   return (
     <DocumentFlow<CvContent>
       job={job}
@@ -42,7 +27,6 @@ function CvBody({ job, id }: { job: JobDetail; id: string }) {
       save={(content, staged, { allowExtraPage }) => api.saveCv(id, cvEditsFrom(content, staged), allowExtraPage)}
       renderPreview={(content) => <CvPreview content={content} />}
       renderNotes={(content) => <CvNotes notes={content.notes} />}
-      suggestions={suggestions}
       suggestionDoc="cv"
       nextLabel="Next: cover letter"
       nextTo={`/job/${id}/letter`}

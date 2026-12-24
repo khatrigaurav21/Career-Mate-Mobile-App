@@ -1,3 +1,6 @@
+import { EvidenceReview } from '@/components/EvidenceReview';
+import { evidenceFor } from '@/lib/evidence';
+import { useAuth } from '@/context/AuthContext';
 import { CvReview, draftFrom } from '@/components/CvReview';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
@@ -17,7 +20,6 @@ import { documentErrorMessage } from '@/components/DocumentAction';
 import { useColors } from '@/hooks/useColors';
 import { type } from '@/constants/typography';
 
-export type FlowSuggestion = { key: string; text: string; heading?: string; detail?: string; request?: string };
 
 type Phase = 'confirm' | 'generating' | 'review' | 'improve' | 'saving' | 'ready';
 
@@ -41,7 +43,6 @@ export function DocumentFlow<C>({
   save,
   renderPreview,
   renderNotes,
-  suggestions,
   suggestionDoc,
   nextLabel,
   nextTo,
@@ -61,7 +62,6 @@ export function DocumentFlow<C>({
   save: (content: C, staged: StagedEdit[], options: { allowExtraPage: boolean }) => Promise<unknown>;
   renderPreview: (content: C) => React.ReactNode;
   renderNotes?: (content: C) => React.ReactNode;
-  suggestions: FlowSuggestion[];
   suggestionDoc: 'cv' | 'letter';
   nextLabel: string;
   nextTo: string;
@@ -71,6 +71,8 @@ export function DocumentFlow<C>({
   progressSteps: ProgressStep[];
 }) {
   const colors = useColors();
+  const {profile}=useAuth();
+  const {facts:suggestions,questions}=evidenceFor(job,profile);
   const queryClient = useQueryClient();
   const url = getDocumentUrl(job, docKey);
   const [phase, setPhase] = useState<Phase>(url ? 'ready' : 'confirm');
@@ -125,9 +127,9 @@ export function DocumentFlow<C>({
     return (
       <StepScreen eyebrow={eyebrow} title={`Prepare your ${noun}`} onBack={() => router.back()}>
         <Text style={[type.bodyMd,{color:colors.foreground}]}>{job.recommendation ?? 'Check first'} · Confirm the role and your evidence before continuing.</Text>
-        {job.example?.kind === 'direct' ? <Text style={[type.bodyMd,{color:colors.foreground}]}>Your example · {job.example.text}</Text> : null}
-        <Text style={[type.bodyMd,{color:colors.mutedForeground}]}>Generating uses AI and may incur usage charges. Review the draft before sharing.</Text>
-        <Button onPress={() => { setPhase('generating'); gen.mutate(); }}>{`Generate ${noun}`}</Button>
+        <EvidenceReview facts={suggestions} questions={questions}>
+          <Button onPress={() => { setPhase('generating'); gen.mutate(); }}>{`Generate ${noun}`}</Button>
+        </EvidenceReview>
         <Button variant="secondary" onPress={() => router.back()}>Go back</Button>
       </StepScreen>
     );
@@ -171,10 +173,10 @@ export function DocumentFlow<C>({
         eyebrow={eyebrow}
         title={`Here’s your ${noun}`}
         onBack={() => router.replace(`/job/${jobId}`)}
-        primary={{ label: 'Looks good', icon: 'check', onPress: () => setPhase(suggestions.length > 0 ? 'improve' : 'ready') }}
+        primary={{ label: 'Looks good', icon: 'check', onPress: () => setPhase('ready') }}
         secondary={{ label: 'Edit it myself', onPress: () => router.push(editPath as never) }}
       >
-        <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>Read it through. Next you can add points that make it fit this job better.</Text>
+        <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>Check that each line accurately describes what you did.</Text>
         {data ? renderPreview(data) : <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>Loading your {noun}…</Text>}
         {data && renderNotes ? renderNotes(data) : null}
         <WarningList warnings={warnings} />
@@ -198,7 +200,7 @@ export function DocumentFlow<C>({
         secondary={stagedCount > 0 ? { label: 'Skip these', onPress: () => { setStaged({}); setPhase('ready'); } } : undefined}
       >
         <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>
-          Tap Add on the points you want. Nothing changes until you press Update, then your {noun} is rebuilt once.
+          Each item pairs the ad with your profile. Request wording only if it adds something new. Each request uses AI.
         </Text>
         {applyAll.isError ? (
           <View style={{ gap: 8 }}>
@@ -248,7 +250,7 @@ export function DocumentFlow<C>({
         </Text>
       </View>
       <Button onPress={open} icon="download" style={{ minHeight: 54 }}>{`Download ${noun}`}</Button>
-      {suggestions.length > 0 ? <Button variant="secondary" icon="trending-up" onPress={() => setPhase('improve')}>Add more points</Button> : null}
+      {suggestions.length > 0 ? <Button variant="secondary" icon="trending-up" onPress={() => setPhase('improve')}>Review wording options</Button> : null}
       {extra ? extra(() => { setPhase('generating'); gen.mutate(); }) : null}
       {data ? renderPreview(data) : null}
     </StepScreen>

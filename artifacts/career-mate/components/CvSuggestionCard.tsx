@@ -122,7 +122,7 @@ export function CvSuggestionCard({
       ) : proposal?.status === 'unsupported' ? (
         <Text style={[type.labelCaption, { color: colors.mutedForeground }]}>{proposal.note}</Text>
       ) : (
-        <Button variant="secondary" onPress={() => propose.mutate()} loading={propose.isPending} icon="plus-circle">{`Add to my ${noun}`}</Button>
+        <Button variant="secondary" onPress={() => propose.mutate()} loading={propose.isPending} icon="plus-circle">Suggest wording</Button>
       )}
 
       {errorText ? <Text style={[type.labelCaption, { color: colors.destructive }]}>{errorText}</Text> : null}
