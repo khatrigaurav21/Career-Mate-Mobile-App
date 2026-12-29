@@ -218,6 +218,8 @@ export function Screen({
       style={{ flex: 1, backgroundColor: colors.background }}
       contentContainerStyle={{ flexGrow: 1 }}
       keyboardShouldPersistTaps="handled"
+      // iOS doesn't move the page out of the keyboard's way by itself.
+      automaticallyAdjustKeyboardInsets
       showsVerticalScrollIndicator={false}
     >
       {content}

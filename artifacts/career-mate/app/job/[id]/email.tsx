@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { savePdf } from '@/lib/savePdf';
-import { Linking, Text, TextInput, View, type TextStyle } from 'react-native';
+import { Alert, Linking, Text, TextInput, View, type TextStyle } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
@@ -43,7 +43,9 @@ function EmailBody({ job, id }: { job: JobDetail; id: string }) {
     );
   }
 
-  const open = () => void Linking.openURL(`mailto:${to}?subject=${encodeURIComponent(subjectText)}&body=${encodeURIComponent(bodyText)}`);
+  // An iPhone with the Mail app removed or never set up refuses the link.
+  const open = () => void Linking.openURL(`mailto:${to}?subject=${encodeURIComponent(subjectText)}&body=${encodeURIComponent(bodyText)}`)
+    .catch(() => Alert.alert('No email app found', 'Copy the message instead and paste it into your email.'));
   const copy = () => void Clipboard.setStringAsync(`To: ${to}\nSubject: ${subjectText}\n\n${bodyText}`).then(() => setCopied(true)).catch(() => {});
 
   return (

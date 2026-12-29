@@ -2,7 +2,13 @@ import { Alert, Platform } from 'react-native';
 import { Directory } from 'expo-file-system';
 import { api, currentLoginGeneration, getDocumentUrl, openWithExpoFetch } from './api';
 
+// A second tap would open a second picker or browser, which fails and shows an
+// error over the first one.
+let busy = false;
+
 export async function savePdf(id: string, kind: 'cv' | 'cover') {
+  if (busy) return;
+  busy = true;
   const generation = currentLoginGeneration();
   try {
     // Get a fresh link after the picker returns. A cached job can outlive the link.
@@ -35,6 +41,10 @@ export async function savePdf(id: string, kind: 'cv' | 'cover') {
     Alert.alert('PDF saved', 'Open your chosen folder to view or share the file.');
   } catch (error) {
     if (generation !== currentLoginGeneration() || (error instanceof Error && /cancel/i.test(error.message))) return;
-    Alert.alert('PDF not saved', 'Check your connection and folder permissions, then try again.');
+    // An iPhone only opens the PDF; saving is done from there, with no folder to allow.
+    if (Platform.OS === 'ios') Alert.alert('PDF not opened', 'Check your connection, then try again.');
+    else Alert.alert('PDF not saved', 'Check your connection and folder permissions, then try again.');
+  } finally {
+    busy = false;
   }
 }
