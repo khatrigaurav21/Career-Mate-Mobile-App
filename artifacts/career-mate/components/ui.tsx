@@ -250,6 +250,7 @@ export function Button({
   icon,
   style,
   testID,
+  accessibilityLabel,
 }: {
   children: React.ReactNode;
   onPress: () => void;
@@ -259,6 +260,8 @@ export function Button({
   icon?: keyof typeof Feather.glyphMap;
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  /** For screen readers, when the visible words alone aren't enough. */
+  accessibilityLabel?: string;
 }) {
   const colors = useColors();
   const background =
@@ -279,6 +282,9 @@ export function Button({
   return (
     <Pressable
       testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
       disabled={disabled || loading}
       onPress={onPress}
       style={({ pressed }) => [

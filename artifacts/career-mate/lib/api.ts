@@ -198,6 +198,19 @@ export type CareerInsights = {
   created_at: string;
 };
 
+/** Another saved entry that may be the same role. The user decides. */
+export type DuplicateJob = {
+  job_id: string;
+  company: string | null;
+  title: string | null;
+  status: ApplicationStatus;
+  source_url: string | null;
+  content_url: string | null;
+  score: number | null;
+  reason: string;
+};
+export type DuplicateAnswer = 'same' | 'different';
+
 export type ApplicationExample = { kind: 'direct' | 'related' | 'skip'; text: string; prompt: string; at: string };
 export type JobSummary = {
   recommendation?: 'Apply' | 'Stretch' | 'Skip' | 'Check first' | 'In progress' | 'Closed';
@@ -224,6 +237,11 @@ export type JobDetail = JobSummary & {
     listing: string[]; company: string[]; deadlines: {text:string;source?:string}[]; risks: string[];
     expired: boolean; soon: boolean; previous?: number; change?: string; possibleDuplicate?: boolean;
     rows: {requirement:string; signal?:string; detail:string; kind:'strong'|'partial'|'missing'}[];
+    // Added by the newer server. All absent on an older one.
+    employer_checked?: boolean;
+    duplicates?: DuplicateJob[];
+    merged_jobs?: { job_id: string; source_url: string | null }[];
+    merged_into?: string;
   } | null;
   report: Record<string, string>;
   last_follow_up_at?: string | null;
@@ -494,29 +512,31 @@ export const api = {
     request<{ jobs: JobSummary[] }>('/pipeline'),
   // hints: the job title and employer, typed by the user for links the server
   // can't read (Seek), so it can look for the employer's own copy instead.
-  evaluateUrl: (job_url: string, hints?: { job_title: string; job_company: string }) =>
+  // employer_url (optional): the employer's own page, compared with the ad.
+  evaluateUrl: (job_url: string, hints?: { job_title: string; job_company: string }, employer_url?: string) =>
     request<{ job_id: string; score: number; report: Record<string, string>; content_url?: string | null }>(
       '/evaluate',
-      { method: 'POST', body: { job_url, ...hints } },
+      { method: 'POST', body: { job_url, ...hints, employer_url } },
     ),
   // The ad's text, read on the user's phone from a page they opened in the
   // in-app browser (app/read-ad.tsx), plus the link it came from. The server
   // evaluates the text and keeps the link as the job's source.
-  evaluateCaptured: (job_description: string, job_url: string) =>
+  evaluateCaptured: (job_description: string, job_url: string, employer_url?: string) =>
     request<{ job_id: string; score: number; report: Record<string, string> }>(
       '/evaluate',
-      { method: 'POST', body: { job_description, job_url } },
+      { method: 'POST', body: { job_description, job_url, employer_url } },
     ),
   evaluateText: (job_description: string, employer_url?: string) =>
     request<{ job_id: string; score: number; report: Record<string, string> }>(
       '/evaluate',
       { method: 'POST', body: { job_description, employer_url } },
     ),
-  evaluateFile: (uri: string, name: string, type?: string) =>
+  evaluateFile: (uri: string, name: string, type?: string, employer_url?: string) =>
     (async () => {
       const form = new FormData();
       const file = new File(uri);
       form.append('job_file', file as unknown as Blob);
+      if (employer_url) form.append('employer_url', employer_url);
       return request<{ job_id: string; score: number; report: Record<string, string> }>(
         '/evaluate',
         {
@@ -532,6 +552,10 @@ export const api = {
   saveExample: (id: string, evaluation_id: string, kind: ApplicationExample['kind'], text: string) =>
     request<{example: ApplicationExample}>(`/jobs/${encodeURIComponent(id)}/example`, { method: 'PUT', body: { evaluation_id, kind, text } }),
   getJob: (id: string) => request<JobDetail>(`/jobs/${encodeURIComponent(id)}`),
+  /** The answer to "is this the same job as that one?". job_id is the entry to open. */
+  resolveDuplicate: (id: string, other_job_id: string, answer: DuplicateAnswer) =>
+    request<{ answer: DuplicateAnswer; job_id: string }>(`/jobs/${encodeURIComponent(id)}/duplicate`,
+      { method: 'POST', body: { other_job_id, answer } }),
   setJobPreferences: (job_search: JobPreferences) =>
     request<{ job_search: JobPreferences }>('/profile/job-preferences', { method: 'PUT', body: { job_search } }),
   setTargetRoles: (roles: string[]) =>
