@@ -182,6 +182,7 @@ function chat() {
     '@/components/ScoreRing': { ScoreRing: 'ScoreRing' },
     '@/components/DocumentPreview': { CvPreview: 'CvPreview', LetterPreview: 'LetterPreview' },
     '@/lib/savePdf': { savePdf: async () => {} },
+    '@/lib/warningText': run('lib/warningText.ts', {}),
     '@/lib/pack': { askForExample: () => false, canPrepare: () => false },
   }, { setTimeout: () => 0, clearTimeout: () => {} }).default;
   // Chat is a sign-in check around the conversation.

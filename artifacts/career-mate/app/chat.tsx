@@ -13,6 +13,7 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { api, blockedJobSite, getDocumentUrl, isFallbackToPaste, isReadOnPhone, isStaleLogin } from '@/lib/api';
+import { warningText } from '@/lib/warningText';
 import { askForExample, canPrepare } from '@/lib/pack';
 import type { ApplicationAnswer, CvContent, JobDetail, LetterContent } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
@@ -257,7 +258,8 @@ function ChatBody() {
       remove(working);
       say('Your CV is ready. Have a read:');
       add({ from: 'agent', kind: 'cv', content });
-      if (made.warnings?.length) say(`One thing to check: ${made.warnings[0]}`);
+      const check = warningText(made.warnings);
+      if (check) say(check);
       offerNext();
     } catch (error) {
       remove(working);
@@ -289,7 +291,8 @@ function ChatBody() {
       remove(working);
       say('Your cover letter is ready. Have a read:');
       add({ from: 'agent', kind: 'letter', content });
-      if (made.warnings?.length) say(`One thing to check: ${made.warnings[0]}`);
+      const check = warningText(made.warnings);
+      if (check) say(check);
       chips([
         { key: 'continue', label: 'Looks good, continue', primary: true },
         { key: 'dl-letter', label: 'Download letter', keep: true },
@@ -405,7 +408,8 @@ function ChatBody() {
       if (progress.current?.id!==review.job) return;
       progress.current.cvUrl=saved.pdf_url;
       add({from:'agent',kind:'cv',content:saved.content});
-      if (saved.warnings?.length) say(saved.warnings[0]);
+      const check = warningText(saved.warnings);
+      if (check) say(check);
       offerNext();
     }}/>
   </StepScreen>;
@@ -584,7 +588,7 @@ function AnswerCard({ answer }: { answer: ApplicationAnswer }) {
       <Text style={[type.labelCaption, { color: colors.mutedForeground }]}>{answer.word_count} words</Text>
       <Text style={[type.bodyMd, { color: colors.foreground }]} selectable>{answer.answer}</Text>
       {answer.note ? <Text style={[type.labelCaption, { color: colors.mutedForeground }]}>{answer.note}</Text> : null}
-      {answer.warnings?.length ? <Text style={[type.labelCaption, { color: colors.warning }]}>Check this: {answer.warnings[0]}</Text> : null}
+      {answer.warnings?.length ? <Text style={[type.labelCaption, { color: colors.warning }]}>{warningText(answer.warnings)}</Text> : null}
       <Pressable onPress={() => void copy()} accessibilityRole="button" accessibilityLabel="Copy the answer" hitSlop={8} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Feather name={copied ? 'check' : 'copy'} size={16} color={colors.primary} />
         <Text style={[type.bodySemibold, { color: colors.primary }]}>{copied ? 'Copied' : 'Copy answer'}</Text>
