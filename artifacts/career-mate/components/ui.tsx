@@ -18,6 +18,7 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { MotiView } from 'moti';
 import { TroziMark } from '@/components/TroziMark';
+import { splitWarnings } from '@/lib/warningText';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -703,14 +704,24 @@ export function ScoreFraction({
 
 export function WarningList({ warnings }: { warnings: string[] }) {
   const colors = useColors();
+  const [open, setOpen] = React.useState(false);
   if (!warnings.length) return null;
+  const { facts, wording } = splitWarnings(warnings);
+  const label = `${wording.length} line${wording.length === 1 ? ' was' : 's were'} reworded beyond your CV’s own words`;
   return (
     <View style={[styles.warningBox, { backgroundColor: colors.card, borderColor: colors.amber }]}>
       <View style={styles.warningHeading}>
         <Feather name="info" size={16} color={colors.amber} />
         <Text style={[styles.warningTitle, { color: colors.foreground }]}>A note from Trozi</Text>
       </View>
-      {warnings.map((warning, index) => (
+      {wording.length ? (
+        <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${label}. ${open ? 'Hide them' : 'See them'}`} style={{ minHeight: 44, justifyContent: 'center' }}>
+          <Text style={[styles.warningText, { color: colors.mutedForeground }]}>
+            {label}. <Text style={{ color: colors.primary }}>{open ? 'Hide them' : 'Check they’re true'}</Text>
+          </Text>
+        </Pressable>
+      ) : null}
+      {[...facts, ...(open ? wording : [])].map((warning, index) => (
         <Text key={`${warning}-${index}`} style={[styles.warningText, { color: colors.mutedForeground }]}>
           {warning}
         </Text>

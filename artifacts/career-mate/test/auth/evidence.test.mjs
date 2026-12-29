@@ -30,7 +30,7 @@ test('at most five optional questions, no auto-added duties or lost details',()=
   assert.equal(data.expected_details,profile.preferences.details);
   assert.equal(data.roles,profile.preferences.details.roles);
   assert.equal(profile.preferences.details.extras,'Kept training records.');
-  for(const text of ['  ','yes','no','a'.repeat(1501)]) assert.throws(()=>additionalFact(profile,text,"Team Lead"));
+  for(const text of ['  ','yes','no','a'.repeat(6001)]) assert.throws(()=>additionalFact(profile,text,"Team Lead"));
 });
 
 test('skipping never saves and yes requires a role, example and explicit save',async()=>{

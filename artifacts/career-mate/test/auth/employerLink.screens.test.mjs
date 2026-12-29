@@ -183,7 +183,8 @@ function chat() {
     '@/components/DocumentPreview': { CvPreview: 'CvPreview', LetterPreview: 'LetterPreview' },
     '@/lib/savePdf': { savePdf: async () => {} },
     '@/lib/warningText': run('lib/warningText.ts', {}),
-    '@/lib/pack': { askForExample: () => false, canPrepare: () => false },
+    '@/lib/pack': { canMake: () => false, canPrepare: () => false },
+    '@/components/CvNotes': { AdTerms: 'AdTerms' },
   }, { setTimeout: () => 0, clearTimeout: () => {} }).default;
   // Chat is a sign-in check around the conversation.
   const Body = Screen({}).type;

@@ -1,5 +1,4 @@
-import { ApplicationExample } from '@/components/ApplicationExample';
-import { askForExample, canPrepare, reasons } from '@/lib/pack';
+import { canMake, canPrepare, reasons } from '@/lib/pack';
 import React from 'react';
 import { savePdf } from '@/lib/savePdf';
 import { RoleChecks } from '@/components/RoleChecks';
@@ -34,13 +33,9 @@ function Result({ job, id }: { job: JobDetail; id: string }) {
 
   const caution = !canPrepare(job);
   const ringColor = job.recommendation === 'Apply' ? colors.success : job.recommendation === 'Skip' ? colors.destructive : colors.primary;
-  const next = caution || askForExample(job) ? null : !cvUrl
-    ? { label: 'Prepare CV', to: `/job/${id}/cv` }
-    : !coverUrl
-      ? { label: 'Prepare cover letter', to: `/job/${id}/letter` }
-      : !applied
-        ? { label: 'Open Guided Apply', to: `/job/${id}/apply` }
-        : null;
+  const next = !canMake(job) ? null : !cvUrl || !coverUrl
+    ? { label: cvUrl ? 'Write my cover letter' : 'Prepare my application', to: `/job/${id}/prepare` }
+    : { label: 'Apply now', to: `/job/${id}/apply` };
 
   const adEmail = verdict !== 'not_eligible' && findAdEmail(typeof job.raw_description === 'string' ? job.raw_description : null);
 
@@ -79,19 +74,14 @@ function Result({ job, id }: { job: JobDetail; id: string }) {
 
       {reasons(job).map((reason,i)=><Text key={i} style={[type.bodyMd,{color:colors.foreground}]}>{reason}</Text>)}
       <RoleChecks job={job} />
-      <ApplicationExample key={id + job.evaluation_id} job={job} />
-      {caution && !applied && (job.recommendation === 'Skip' ?
-        <Button onPress={() => router.replace('/(tabs)/submit')}>Check another job</Button> :
-        <Button onPress={() => go(`/job/${id}/details`)}>Check requirements</Button>)}
+      {!applied && job.recommendation === 'Skip' ? <Button onPress={() => router.replace('/(tabs)/submit')}>Check another job</Button> : null}
       <Text accessibilityRole="header" style={[type.headlineSm,{color:colors.navy}]}>Application pack</Text>
       <Text style={[type.bodyMd,{color:colors.mutedForeground}]}>{cvUrl ? 'CV available' : 'CV pending'} · {coverUrl ? 'Letter available' : 'Letter pending'}</Text>
       {job.checks?.change && (cvUrl || coverUrl) ? <Text style={[type.bodyMd,{color:colors.mutedForeground}]}>Saved files may be from an earlier evaluation. Check their contents before using them.</Text> : null}
       {next ? <Button onPress={() => go(next.to)} icon="arrow-right">{next.label}</Button> : null}
-      {caution && !applied && cvUrl && !coverUrl && job.recommendation !== 'Skip' ? <Button variant="secondary" onPress={()=>go(`/job/${id}/letter`)}>Review letter options</Button> : null}
-      {caution && !applied && !cvUrl && job.recommendation !== 'Skip' ? <Button variant="secondary" onPress={()=>go(`/job/${id}/cv`)}>Review CV options</Button> : null}
 
       <View style={{ gap: 10 }}>
-        <Row icon="help-circle" title="Why this score" sub="Where you match and where you fall short" onPress={() => go(`/job/${id}/verdict`)} />
+        <Row icon="help-circle" title="Why this score" sub="Where you match and where you fall short" onPress={() => go(`/job/${id}/match`)} />
         {cvUrl ? <Row icon="file-text" title="Tailored CV" sub="Read it, add to it, download" done onPress={() => go(`/job/${id}/cv`)} /> : null}
         {coverUrl ? <Row icon="edit-3" title="Cover letter" sub="Read it, add to it, download" done onPress={() => go(`/job/${id}/letter`)} /> : null}
         {cvUrl && coverUrl && !caution ? <Row icon="send" title="Apply" sub={applied ? 'Marked as applied' : 'Open the application with everything ready'} done={applied} onPress={() => go(`/job/${id}/apply`)} /> : null}

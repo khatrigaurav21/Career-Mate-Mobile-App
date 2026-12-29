@@ -71,7 +71,10 @@ export const LETTER_TONES: { key: LetterTone; label: string; hint: string }[] = 
 
 // The structured CV behind a generated PDF. Only the wording is editable:
 // jobs, employers, dates and the rest stay as generated.
-export type CvNotes = { strongest_matches?: string[]; unsupported_requirements?: string[]; questions?: string[] };
+export type CvNotes = { strongest_matches?: string[]; unsupported_requirements?: string[]; questions?: string[];
+  /** Words from the ad: in the CV, backed but not used, and not in the profile. */
+  ad_terms?: AdTerms };
+export type AdTerms = { used: string[]; unused: string[]; missing: string[] };
 export type CvDraft = {content:CvContent; signature:string; expires:number};
 export type CvContent = {
   notes?: CvNotes;

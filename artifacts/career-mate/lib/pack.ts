@@ -4,8 +4,9 @@ export function canPrepare(job: JobSummary) {
   return job.status === 'evaluated' && (job.recommendation === 'Apply' || job.recommendation === 'Stretch');
 }
 
-export function askForExample(job: JobDetail) {
-  return canPrepare(job) && !!job.evaluation_id && !!job.question && !job.example && !job.pdf_url && !job.cover_letter_url;
+/** "Check first" is a reason to look, not a reason to make the person do the work. */
+export function canMake(job: JobSummary) {
+  return job.status === 'evaluated' && job.recommendation !== 'Skip';
 }
 
 export function reasons(job: JobDetail) {

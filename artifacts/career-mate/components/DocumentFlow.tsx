@@ -76,6 +76,7 @@ export function DocumentFlow<C>({
   const queryClient = useQueryClient();
   const url = getDocumentUrl(job, docKey);
   const [phase, setPhase] = useState<Phase>(url ? 'ready' : 'confirm');
+  const [adding, setAdding] = useState(false);
   const [staged, setStaged] = useState<Record<string, StagedEdit>>({});
   const [appliedCount, setAppliedCount] = useState(0);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -126,11 +127,17 @@ export function DocumentFlow<C>({
   if (phase === 'confirm' && !url) {
     return (
       <StepScreen eyebrow={eyebrow} title={`Prepare your ${noun}`} onBack={() => router.back()}>
-        <Text style={[type.bodyMd,{color:colors.foreground}]}>{job.recommendation ?? 'Check first'} · Confirm the role and your evidence before continuing.</Text>
-        <EvidenceReview facts={suggestions} questions={questions}>
-          <Button onPress={() => { setPhase('generating'); gen.mutate(); }}>{`Generate ${noun}`}</Button>
-        </EvidenceReview>
-        <Button variant="secondary" onPress={() => router.back()}>Go back</Button>
+        <Text style={[type.bodyMd,{color:colors.foreground}]}>Trozi rewrites your experience for this job. It takes about a minute.</Text>
+        {adding ? (
+          <EvidenceReview facts={suggestions} questions={questions}>
+            <Button onPress={() => { setPhase('generating'); gen.mutate(); }}>{`Write my ${noun}`}</Button>
+          </EvidenceReview>
+        ) : (
+          <>
+            <Button onPress={() => { setPhase('generating'); gen.mutate(); }}>{`Write my ${noun}`}</Button>
+            <Button variant="ghost" onPress={() => setAdding(true)}>Add an example first (optional)</Button>
+          </>
+        )}
       </StepScreen>
     );
   }

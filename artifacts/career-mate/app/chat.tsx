@@ -14,7 +14,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { api, blockedJobSite, getDocumentUrl, isFallbackToPaste, isReadOnPhone, isStaleLogin } from '@/lib/api';
 import { warningText } from '@/lib/warningText';
-import { askForExample, canPrepare } from '@/lib/pack';
+import { AdTerms } from '@/components/CvNotes';
+import { canMake, canPrepare } from '@/lib/pack';
 import type { ApplicationAnswer, CvContent, JobDetail, LetterContent } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { useColors } from '@/hooks/useColors';
@@ -22,16 +23,16 @@ import { type } from '@/constants/typography';
 import { TroziMark } from '@/components/TroziMark';
 import { ScoreRing } from '@/components/ScoreRing';
 import { CvPreview, LetterPreview } from '@/components/DocumentPreview';
-import { useReducedMotion } from '@/components/ui';
+import { useReducedMotion, WarningList } from '@/components/ui';
 import { MIN_AD_TEXT, readEmployerLink, readEntry } from '@/lib/jobEntry';
 
 // Trozi as a conversation. The steps are a fixed script, on purpose: the
 // work-rights check must never be skipped, so the model is not choosing what to
 // do next. Every step calls the same API as the screens; the chat only asks,
-// shows its work, and waits for a tap before each big step.
+// shows its work, and does the whole application from one tap.
 //
-// The script: ask for the job -> assess (score card) -> CV -> cover letter ->
-// application questions -> the package -> mark as applied -> interview prep.
+// The script: ask for the job -> assess (score card) -> CV and cover letter ->
+// the package, with form questions on request -> mark as applied -> interview prep.
 
 // keep: the chip does something (a download) without moving the conversation on,
 // so the buttons stay put.
@@ -43,6 +44,7 @@ type Msg =
   | { id: number; from: 'agent'; kind: 'score'; job: JobDetail }
   | { id: number; from: 'agent'; kind: 'cv'; content: CvContent }
   | { id: number; from: 'agent'; kind: 'letter'; content: LetterContent }
+  | { id: number; from: 'agent'; kind: 'notes'; warnings: string[] }
   | { id: number; from: 'agent'; kind: 'answer'; answer: ApplicationAnswer }
   | { id: number; from: 'agent'; kind: 'package'; pack: Pack }
   | { id: number; from: 'agent'; kind: 'chips'; chips: Chip[] };
@@ -108,24 +110,18 @@ function ChatBody() {
     void queryClient.invalidateQueries({ queryKey: ['pipeline'] });
   }, [queryClient]);
 
-  // What to offer next, from what is already done: CV, then letter, then
-  // application questions, then the package.
+  // What to offer next, from what is already done: the documents, then the package.
   const offerNext = useCallback(() => {
     const p = progress.current;
     if (!p) return;
     if (!p.cvUrl) {
-      chips([{ key: 'cv', label: 'Yes, build my CV', primary: true }, { key: 'next', label: 'Not now' }]);
+      chips([{ key: 'cv', label: 'Prepare my application', primary: true }, { key: 'next', label: 'Not now' }]);
     } else if (!p.letterUrl) {
-      say('Want me to write the cover letter too?');
       chips([
         { key: 'letter', label: 'Write my cover letter', primary: true },
         { key: 'dl-cv', label: 'Download CV', keep: true },
-        { key: 'stronger-cv', label: 'Make the CV stronger', keep: true },
         { key: 'skip-letter', label: 'Skip the letter' },
       ]);
-    } else if (!p.questionsDone) {
-      say('Does the application form have any questions you’d like help with, like “Why do you want this job?”');
-      chips([{ key: 'q-yes', label: 'Yes, I have one', primary: true }, { key: 'q-no', label: 'No, that’s all' }]);
     } else {
       wrapUp();
     }
@@ -135,7 +131,7 @@ function ChatBody() {
   const wrapUp = useCallback(() => {
     const p = progress.current;
     if (!p) return;
-    say('That’s everything for this one. Here’s your package:');
+    say('Your application is ready.');
     add({ from: 'agent', kind: 'package', pack: { cv: !!p.cvUrl, letter: !!p.letterUrl, answers: p.answers } });
     if (p.applied) {
       say('It’s marked as applied in your tracker. Come back when you get an interview and I’ll prepare you.');
@@ -145,6 +141,7 @@ function ChatBody() {
       chips([
         { key: 'apply', label: 'Open the application', primary: true },
         { key: 'applied', label: 'I’ve applied' },
+        { key: 'q-yes', label: 'Help with a form question' },
         ...(p.cvUrl ? [{ key: 'dl-cv', label: 'Download CV', keep: true }] : []),
         ...(p.letterUrl ? [{ key: 'dl-letter', label: 'Download letter', keep: true }] : []),
         { key: 'prep', label: 'Interview prep' },
@@ -164,11 +161,12 @@ function ChatBody() {
       say(`Done. Here’s what I found for ${detail.title || 'this role'}${detail.company ? ` at ${detail.company}` : ''}.`);
       add({ from: 'agent', kind: 'score', job: detail });
       say('I’ve saved it to your tracker.');
-      if (!canPrepare(detail) || askForExample(detail)) {
-        chips([{key:'pack', label:askForExample(detail) ? 'Answer one question' : 'Review this job', primary:true, keep:true},
+      if (!canMake(detail)) {
+        chips([{key:'pack', label:'Review this job', primary:true, keep:true},
           {key:'next', label:'Check another job'}]);
       } else {
-        if (!cvUrl) say('Want me to build a CV tailored to this job?');
+        if (!canPrepare(detail)) say('Check the points above before you apply. I can get everything ready in the meantime.');
+        if (!cvUrl) say('I’ll rewrite your experience for this employer and write the letter. You won’t need to do anything.');
         offerNext();
       }
     },
@@ -245,6 +243,27 @@ function ChatBody() {
     [add, remove, say, present],
   );
 
+  const buildLetter = useCallback(async () => {
+    const p = progress.current;
+    if (!p) return;
+    setPhase('busy');
+    const working = add({ from: 'agent', kind: 'working', label: 'Writing your cover letter from your CV and what this job asks for. About a minute.' });
+    try {
+      const made = await api.generateCoverLetter(p.id);
+      const { content } = await api.getCoverLetter(p.id);
+      p.letterUrl = made.pdf_url;
+      refreshJob(p.id);
+      remove(working);
+      add({ from: 'agent', kind: 'letter', content });
+      if (made.warnings?.length) add({ from: 'agent', kind: 'notes', warnings: made.warnings });
+      offerNext();
+    } catch (error) {
+      remove(working);
+      say(error instanceof Error ? `I couldn’t write the letter: ${error.message}` : 'I couldn’t write the letter just now.');
+      chips([{ key: 'letter', label: 'Try again', primary: true }, { key: 'skip-letter', label: 'Skip the letter' }]);
+    }
+  }, [add, chips, offerNext, refreshJob, remove, say]);
+
   const buildCv = useCallback(async () => {
     const p = progress.current;
     if (!p) return;
@@ -256,11 +275,11 @@ function ChatBody() {
       const { content } = await api.getCv(p.id);
       refreshJob(p.id);
       remove(working);
-      say('Your CV is ready. Have a read:');
+      say('Your CV is ready.');
       add({ from: 'agent', kind: 'cv', content });
-      const check = warningText(made.warnings);
-      if (check) say(check);
-      offerNext();
+      if (made.warnings?.length) add({ from: 'agent', kind: 'notes', warnings: made.warnings });
+      if (p.letterUrl) offerNext();
+      else await buildLetter();
     } catch (error) {
       remove(working);
       if (draftFrom(error)) {
@@ -276,34 +295,7 @@ function ChatBody() {
       say(error instanceof Error ? `I couldn’t build the CV: ${error.message}` : 'I couldn’t build the CV just now.');
       chips([{ key: 'cv', label: 'Try again', primary: true }, { key: 'next', label: 'Check another job' }]);
     }
-  }, [add, chips, offerNext, refreshJob, remove, say]);
-
-  const buildLetter = useCallback(async () => {
-    const p = progress.current;
-    if (!p) return;
-    setPhase('busy');
-    const working = add({ from: 'agent', kind: 'working', label: 'Writing your cover letter from your CV and what this job asks for. About a minute.' });
-    try {
-      const made = await api.generateCoverLetter(p.id);
-      const { content } = await api.getCoverLetter(p.id);
-      p.letterUrl = made.pdf_url;
-      refreshJob(p.id);
-      remove(working);
-      say('Your cover letter is ready. Have a read:');
-      add({ from: 'agent', kind: 'letter', content });
-      const check = warningText(made.warnings);
-      if (check) say(check);
-      chips([
-        { key: 'continue', label: 'Looks good, continue', primary: true },
-        { key: 'dl-letter', label: 'Download letter', keep: true },
-        { key: 'stronger-letter', label: 'Make it stronger', keep: true },
-      ]);
-    } catch (error) {
-      remove(working);
-      say(error instanceof Error ? `I couldn’t write the letter: ${error.message}` : 'I couldn’t write the letter just now.');
-      chips([{ key: 'letter', label: 'Try again', primary: true }, { key: 'skip-letter', label: 'Skip the letter' }]);
-    }
-  }, [add, chips, refreshJob, remove, say]);
+  }, [add, buildLetter, chips, offerNext, refreshJob, remove, say]);
 
   const draftQuestion = useCallback(
     async (question: string) => {
@@ -334,8 +326,6 @@ function ChatBody() {
         if (chip.key === 'pack' && p) router.push(`/job/${p.id}` as never);
         else if (chip.key === 'dl-cv' && p) void savePdf(p.id,'cv');
         else if (chip.key === 'dl-letter' && p) void savePdf(p.id,'cover');
-        else if (chip.key === 'stronger-cv' && p) router.push(`/job/${p.id}/cv` as never);
-        else if (chip.key === 'stronger-letter' && p) router.push(`/job/${p.id}/letter` as never);
         return;
       }
       clearChips();
@@ -344,10 +334,8 @@ function ChatBody() {
         case 'cv': void buildCv(); break;
         case 'letter': void buildLetter(); break;
         case 'skip-letter':
-          say('No problem, we’ll leave the letter. Does the application form have any questions you’d like help with?');
-          chips([{ key: 'q-yes', label: 'Yes, I have one', primary: true }, { key: 'q-no', label: 'No, that’s all' }]);
+          wrapUp();
           break;
-        case 'continue': offerNext(); break;
         case 'q-yes': say('Paste the question and I’ll draft an answer.'); setPhase('question'); break;
         case 'q-no': if (p) p.questionsDone = true; wrapUp(); break;
         case 'apply': if (p) router.push(`/job/${p.id}/apply` as never); chips([{ key: 'applied', label: 'I’ve applied', primary: true }, { key: 'next', label: 'Check another job' }]); break;
@@ -408,9 +396,9 @@ function ChatBody() {
       if (progress.current?.id!==review.job) return;
       progress.current.cvUrl=saved.pdf_url;
       add({from:'agent',kind:'cv',content:saved.content});
-      const check = warningText(saved.warnings);
-      if (check) say(check);
-      offerNext();
+      if (saved.warnings?.length) add({ from: 'agent', kind: 'notes', warnings: saved.warnings });
+      if (progress.current?.letterUrl) offerNext();
+      else void buildLetter();
     }}/>
   </StepScreen>;
 
@@ -493,6 +481,8 @@ function Bubble({ msg, onChip, onMoved }: { msg: Msg; onChip: (chip: Chip) => vo
   if (msg.kind === 'answer') return <AnswerCard answer={msg.answer} />;
   if (msg.kind === 'package') return <PackageCard pack={msg.pack} />;
 
+  if (msg.kind === 'notes') return <Animated.View entering={entering}><WarningList warnings={msg.warnings} /></Animated.View>;
+
   if (msg.kind === 'working') {
     return (
       <Animated.View entering={entering} style={{ alignSelf: 'flex-start', maxWidth: '88%', flexDirection: 'row', gap: 10, alignItems: 'flex-start', padding: 14, borderRadius: 18, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }}>
@@ -527,7 +517,7 @@ function ScoreCard({ job, onMoved }: { job: JobDetail; onMoved: (from: string) =
       {job.report?.T ? <Text style={[type.bodyMd, { color: colors.navy, textAlign: 'center' }]}>{job.report.T}</Text> : null}
       <Text style={[job.report?.P ? type.bodyMd : type.headlineSm, { color: ring, textAlign: 'center' }]}>{job.recommendation ?? 'Check first'}</Text>
       {job.work_rights?.summary ? <Text style={[type.bodyMd, { color: colors.mutedForeground, textAlign: 'center' }]}>{job.work_rights.summary}</Text> : null}
-      <Pressable onPress={() => router.push(`/job/${job.job_id}/verdict` as never)} accessibilityRole="link" hitSlop={8} style={{ minHeight: 44, justifyContent: 'center' }}>
+      <Pressable onPress={() => router.push(`/job/${job.job_id}/match` as never)} accessibilityRole="link" hitSlop={8} style={{ minHeight: 44, justifyContent: 'center' }}>
         <Text style={[type.bodySemibold, { color: colors.primary }]}>Why this score</Text>
       </Pressable>
     </View>
@@ -561,7 +551,7 @@ function DocCard({ title, subtitle, excerpt, full, openLabel }: { title: string;
 }
 
 function CvCard({ content }: { content: CvContent }) {
-  return <DocCard title={content.name ?? 'Your CV'} subtitle={content.headline} excerpt={content.summary ?? ''} full={<CvPreview content={content} />} openLabel="Read the full CV" />;
+  return <View style={{ gap: 8 }}><DocCard title={content.name ?? 'Your CV'} subtitle={content.headline} excerpt={content.summary ?? ''} full={<CvPreview content={content} />} openLabel="Read the full CV" /><AdTerms terms={content.notes?.ad_terms} /></View>;
 }
 
 function LetterCard({ content }: { content: LetterContent }) {

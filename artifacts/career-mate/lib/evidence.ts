@@ -34,6 +34,6 @@ export function additionalFact(profile:Profile,text:string,role:string){
   const prior=previous?.extras?.trim()??'';
   const labelled=fact.split(/(?<=[.!?])\s+/).map(sentence=>where+' — '+sentence).join(' ');
   const extras=prior ? prior+(/[.!?]$/.test(prior)?' ':'. ')+labelled : labelled;
-  if(extras.length>1500) throw Error('Your additional details are full. Shorten the example or edit your profile.');
+  if(extras.length>6000) throw Error('Your additional details are full. Shorten the example or edit your profile.');
   return {roles:previous?.roles??[],extras,expected_details:previous,profile_id:profile.profile_id};
 }
