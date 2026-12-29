@@ -5,13 +5,15 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { savePdf } from '@/lib/savePdf';
 import { RoleChecks } from '@/components/RoleChecks';
+import { EmployerLink } from '@/components/EmployerLink';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { Feather } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
-import { api, blockedJobSite, getDocumentUrl, isFallbackToPaste, isReadOnPhone } from '@/lib/api';
+import { api, blockedJobSite, getDocumentUrl, isFallbackToPaste, isReadOnPhone, isStaleLogin } from '@/lib/api';
+import { warningText } from '@/lib/warningText';
 import { askForExample, canPrepare } from '@/lib/pack';
 import type { ApplicationAnswer, CvContent, JobDetail, LetterContent } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
@@ -21,7 +23,7 @@ import { TroziMark } from '@/components/TroziMark';
 import { ScoreRing } from '@/components/ScoreRing';
 import { CvPreview, LetterPreview } from '@/components/DocumentPreview';
 import { useReducedMotion } from '@/components/ui';
-import { MIN_AD_TEXT, readEntry } from '@/lib/jobEntry';
+import { MIN_AD_TEXT, readEmployerLink, readEntry } from '@/lib/jobEntry';
 
 // Trozi as a conversation. The steps are a fixed script, on purpose: the
 // work-rights check must never be skipped, so the model is not choosing what to
@@ -76,6 +78,8 @@ function ChatBody() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [phase, setPhase] = useState<Phase>('ask');
   const [draft, setDraft] = useState('');
+  // The employer's own page for the next job, optional. null until asked for.
+  const [employer, setEmployer] = useState<string | null>(null);
   const [review,setReview]=useState<{error:unknown;job:string} | null>(null);
   const idRef = useRef(0);
   const scrollRef = useRef<ScrollView>(null);
@@ -154,6 +158,7 @@ function ChatBody() {
       const cvUrl = getDocumentUrl(detail, 'cv');
       const letterUrl = getDocumentUrl(detail, 'cover');
       progress.current = { id: detail.job_id, cvUrl, letterUrl, answers: 0, questionsDone: false, applied: detail.status !== 'evaluated' };
+      setEmployer(null);
       queryClient.setQueryData(['job', detail.job_id], detail);
       void queryClient.invalidateQueries({ queryKey: ['pipeline'] });
       say(`Done. Here’s what I found for ${detail.title || 'this role'}${detail.company ? ` at ${detail.company}` : ''}.`);
@@ -197,7 +202,8 @@ function ChatBody() {
   }, [resumeJob, add, remove, say, present]);
 
   const assess = useCallback(
-    async (raw: string) => {
+    async (raw: string, employerUrl?: string) => {
+      const forReader = employerUrl ? { employer: employerUrl } : {};
       const read = readEntry(raw);
       if (read.kind === 'empty') return;
       add({ from: 'user', kind: 'text', text: raw.trim().length > 240 ? `${raw.trim().slice(0, 237)}…` : raw.trim() });
@@ -208,23 +214,24 @@ function ChatBody() {
       }
       if (read.kind === 'link' && blockedJobSite(read.url)) {
         say(`${blockedJobSite(read.url)} doesn’t let apps read its ads, so I’ll open it here for you. Tap “Use this ad” when you can see it, and I’ll carry on.`);
-        router.push({ pathname: '/read-ad', params: { url: read.url, chat: '1' } });
+        router.push({ pathname: '/read-ad', params: { url: read.url, chat: '1', ...forReader } });
         return;
       }
 
       setPhase('busy');
       const working = add({ from: 'agent', kind: 'working', label: 'Reading the ad and checking it against your CV and your visa. This can take a minute or two.' });
       try {
-        const result = read.kind === 'link' ? await api.evaluateUrl(read.url) : await api.evaluateText(read.kind === 'text' ? read.text : '');
+        const result = read.kind === 'link' ? await api.evaluateUrl(read.url, undefined, employerUrl) : await api.evaluateText(read.kind === 'text' ? read.text : '', employerUrl);
         const detail = await api.getJob(result.job_id);
         remove(working);
         present(detail);
       } catch (error) {
+        if (isStaleLogin(error)) return;
         remove(working);
         if (read.kind === 'link' && isReadOnPhone(error)) {
           say('That site blocks my server, but your phone can read it. Opening it here.');
           setPhase('ask');
-          router.push({ pathname: '/read-ad', params: { url: read.url, chat: '1' } });
+          router.push({ pathname: '/read-ad', params: { url: read.url, chat: '1', ...forReader } });
           return;
         }
         setPhase('ask');
@@ -251,7 +258,8 @@ function ChatBody() {
       remove(working);
       say('Your CV is ready. Have a read:');
       add({ from: 'agent', kind: 'cv', content });
-      if (made.warnings?.length) say(`One thing to check: ${made.warnings[0]}`);
+      const check = warningText(made.warnings);
+      if (check) say(check);
       offerNext();
     } catch (error) {
       remove(working);
@@ -283,7 +291,8 @@ function ChatBody() {
       remove(working);
       say('Your cover letter is ready. Have a read:');
       add({ from: 'agent', kind: 'letter', content });
-      if (made.warnings?.length) say(`One thing to check: ${made.warnings[0]}`);
+      const check = warningText(made.warnings);
+      if (check) say(check);
       chips([
         { key: 'continue', label: 'Looks good, continue', primary: true },
         { key: 'dl-letter', label: 'Download letter', keep: true },
@@ -361,10 +370,26 @@ function ChatBody() {
     [add, askAgain, buildCv, buildLetter, chips, clearChips, offerNext, refreshJob, say, wrapUp],
   );
 
+  // "Same job" can fold the job being worked on into an older saved one, so
+  // stop building documents on the hidden entry.
+  const onMoved = useCallback((from: string) => {
+    if (progress.current?.id !== from) return;
+    progress.current = null;
+    setReview(null);
+    clearChips();
+    say('I’ve combined those into one saved job. Carry on from that one.');
+    chips([{ key: 'next', label: 'Check another job', primary: true }]);
+  }, [chips, clearChips, say]);
+
   const send = () => {
     const value = draft.trim();
     if (!value) return;
-    if (phase === 'ask') { setDraft(''); void assess(value); }
+    if (phase === 'ask') {
+      const link = readEmployerLink(employer);
+      if (link.error) { say(link.error); return; }
+      setDraft('');
+      void assess(value, link.url);
+    }
     else if (phase === 'question') { setDraft(''); void draftQuestion(value); }
   };
   const paste = async () => {
@@ -383,7 +408,8 @@ function ChatBody() {
       if (progress.current?.id!==review.job) return;
       progress.current.cvUrl=saved.pdf_url;
       add({from:'agent',kind:'cv',content:saved.content});
-      if (saved.warnings?.length) say(saved.warnings[0]);
+      const check = warningText(saved.warnings);
+      if (check) say(check);
       offerNext();
     }}/>
   </StepScreen>;
@@ -405,8 +431,14 @@ function ChatBody() {
 
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          {msgs.map((m) => <Bubble key={m.id} msg={m} onChip={onChip} />)}
+          {msgs.map((m) => <Bubble key={m.id} msg={m} onChip={onChip} onMoved={onMoved} />)}
         </ScrollView>
+
+        {phase === 'ask' ? (
+          <View style={{ paddingHorizontal: 16 }}>
+            <EmployerLink value={employer} onChange={setEmployer} />
+          </View>
+        ) : null}
 
         <View style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: insets.bottom + 8, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
           <Pressable onPress={() => void paste()} disabled={!canType} accessibilityRole="button" accessibilityLabel="Paste from clipboard" hitSlop={6} style={{ minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', opacity: canType ? 1 : 0.4 }}>
@@ -433,7 +465,7 @@ function ChatBody() {
   );
 }
 
-function Bubble({ msg, onChip }: { msg: Msg; onChip: (chip: Chip) => void }) {
+function Bubble({ msg, onChip, onMoved }: { msg: Msg; onChip: (chip: Chip) => void; onMoved: (from: string) => void }) {
   const colors = useColors();
   const reduced = useReducedMotion();
   const entering = reduced ? undefined : FadeInDown.duration(220);
@@ -455,7 +487,7 @@ function Bubble({ msg, onChip }: { msg: Msg; onChip: (chip: Chip) => void }) {
     );
   }
 
-  if (msg.kind === 'score') return <ScoreCard job={msg.job} />;
+  if (msg.kind === 'score') return <ScoreCard job={msg.job} onMoved={onMoved} />;
   if (msg.kind === 'cv') return <CvCard content={msg.content} />;
   if (msg.kind === 'letter') return <LetterCard content={msg.content} />;
   if (msg.kind === 'answer') return <AnswerCard answer={msg.answer} />;
@@ -481,7 +513,7 @@ function Bubble({ msg, onChip }: { msg: Msg; onChip: (chip: Chip) => void }) {
   );
 }
 
-function ScoreCard({ job }: { job: JobDetail }) {
+function ScoreCard({ job, onMoved }: { job: JobDetail; onMoved: (from: string) => void }) {
   const colors = useColors();
 
   const score = typeof job.score === 'number' ? job.score : null;
@@ -489,7 +521,7 @@ function ScoreCard({ job }: { job: JobDetail }) {
   return (
     <View style={{ alignItems: 'center', gap: 10, padding: 18, borderRadius: 22, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }}>
       {job.profile_changed ? <Text style={[type.bodyMd,{color:colors.foreground}]}>Your profile changed since this report.</Text> : null}
-      <RoleChecks job={job} />
+      <RoleChecks job={job} onMoved={() => onMoved(job.job_id)} />
       <ScoreRing score={score} color={ring} size={168} />
       {job.report?.P ? <Text style={[type.bodySemibold, { color: colors.navy, textAlign: 'center' }]}>{job.report.P}</Text> : null}
       {job.report?.T ? <Text style={[type.bodyMd, { color: colors.navy, textAlign: 'center' }]}>{job.report.T}</Text> : null}
@@ -556,7 +588,7 @@ function AnswerCard({ answer }: { answer: ApplicationAnswer }) {
       <Text style={[type.labelCaption, { color: colors.mutedForeground }]}>{answer.word_count} words</Text>
       <Text style={[type.bodyMd, { color: colors.foreground }]} selectable>{answer.answer}</Text>
       {answer.note ? <Text style={[type.labelCaption, { color: colors.mutedForeground }]}>{answer.note}</Text> : null}
-      {answer.warnings?.length ? <Text style={[type.labelCaption, { color: colors.warning }]}>Check this: {answer.warnings[0]}</Text> : null}
+      {answer.warnings?.length ? <Text style={[type.labelCaption, { color: colors.warning }]}>{warningText(answer.warnings)}</Text> : null}
       <Pressable onPress={() => void copy()} accessibilityRole="button" accessibilityLabel="Copy the answer" hitSlop={8} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Feather name={copied ? 'check' : 'copy'} size={16} color={colors.primary} />
         <Text style={[type.bodySemibold, { color: colors.primary }]}>{copied ? 'Copied' : 'Copy answer'}</Text>

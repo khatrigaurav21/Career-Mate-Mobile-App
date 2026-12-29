@@ -6,20 +6,30 @@ import * as Sentry from '@sentry/react-native';
  * configured (EXPO_PUBLIC_SENTRY_DSN, set per build profile in eas.json).
  *
  * Privacy: users are identified only by their anonymous id; request bodies,
- * query strings and console breadcrumbs (which can echo CV or job text) are
- * never sent. Keep the privacy policy's Sentry section in step with this.
+ * query strings, error messages and breadcrumb text (which can echo CV or job
+ * text) are never sent. Keep the privacy policy's Sentry section in step with this.
  */
 const dsn = process.env.EXPO_PUBLIC_SENTRY_DSN;
 export const errorReportingEnabled = Boolean(dsn) && !__DEV__;
 
+const KEPT_CONTEXTS = ['os', 'device', 'app', 'runtime', 'react_native_context'];
+
+// Error messages can quote a CV line ("Document not saved. ..."), so only the
+// error type and code location are kept, never free text.
 function scrubEvent<T extends Sentry.ErrorEvent>(event: T): T {
-  if (event.request) {
-    delete event.request.data;
-    delete event.request.cookies;
-    delete event.request.query_string;
-    if (event.request.url) event.request.url = event.request.url.split('?')[0];
-  }
+  delete event.message;
+  delete event.logentry;
+  delete event.extra;
+  if (event.request) event.request = event.request.url ? { url: event.request.url.split('?')[0] } : undefined;
   event.user = event.user?.id ? { id: event.user.id } : undefined;
+  if (event.contexts) {
+    event.contexts = Object.fromEntries(Object.entries(event.contexts).filter(([name]) => KEPT_CONTEXTS.includes(name)));
+  }
+  event.breadcrumbs = event.breadcrumbs?.map(({ category, type, level, timestamp }) => ({ category, type, level, timestamp }));
+  for (const item of event.exception?.values ?? []) {
+    item.value = '[removed]';
+    for (const frame of item.stacktrace?.frames ?? []) delete frame.vars;
+  }
   return event;
 }
 

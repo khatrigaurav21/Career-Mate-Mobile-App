@@ -67,7 +67,7 @@ export function StepScreen({
         {showHome ? <IconButton icon="home" onPress={() => router.replace('/(tabs)')} label="Go to home" /> : null}
       </View>
 
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, padding: 20, paddingTop: 18, gap: 16 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, padding: 20, paddingTop: 18, gap: 16 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
         <Animated.View entering={reduced ? undefined : FadeInDown.duration(240)} style={{ gap: 16 }}>
           <View style={{ gap: 6 }}>
             {eyebrow ? <Text style={[type.labelCaption, { color: colors.mutedForeground }]}>{eyebrow}</Text> : null}

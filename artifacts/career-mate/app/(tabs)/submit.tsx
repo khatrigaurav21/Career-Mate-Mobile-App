@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Clipboard from 'expo-clipboard';
@@ -8,14 +8,15 @@ import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, ErrorNotice, Field, LoadingNotice, ScoreFraction, SectionEyebrow } from '@/components/ui';
 import { AppHeader } from '@/components/AppHeader';
+import { EmployerLink } from '@/components/EmployerLink';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { visaSummary } from '@/components/WorkRights';
 import { useColors } from '@/hooks/useColors';
 import { useAuth } from '@/context/AuthContext';
 import { type } from '@/constants/typography';
-import { api, blockedJobSite, isFallbackToPaste, isReadOnPhone, readerSiteName } from '@/lib/api';
+import { api, blockedJobSite, isFallbackToPaste, isReadOnPhone, isStaleLogin, readerSiteName } from '@/lib/api';
 import type { JobSummary, WorkRights } from '@/lib/api';
-import { MIN_AD_TEXT, readEntry } from '@/lib/jobEntry';
+import { MIN_AD_TEXT, readEmployerLink, readEntry } from '@/lib/jobEntry';
 
 type Colors = ReturnType<typeof useColors>;
 
@@ -44,7 +45,10 @@ export default function SubmitJob() {
   const { sharedUrl, sharedText, shareId } = useLocalSearchParams<{ sharedUrl?: string; sharedText?: string; shareId?: string }>();
   const [entry, setEntry] = useState('');
   const [file, setFile] = useState<DocumentPicker.DocumentPickerAsset | null>(null);
-  const [employerUrl, setEmployerUrl] = useState('');
+  // The employer's own page, optional. null until the person asks to add it.
+  const [employer, setEmployer] = useState<string | null>(null);
+  // State is too slow to stop a double tap; this isn't.
+  const sending = useRef(false);
   const [seekTitle, setSeekTitle] = useState('');
   const [seekCompany, setSeekCompany] = useState('');
   // Seek/Indeed: by default the ad opens on the phone. Searching for the
@@ -67,7 +71,7 @@ export default function SubmitJob() {
   // The Evaluate tab stays mounted, so apply every newly received share.
   useEffect(() => {
     if (!shareId || (!sharedUrl && !sharedText)) return;
-    setEmployerUrl('');
+    setEmployer(null);
     setEntry(sharedUrl ?? sharedText ?? '');
     setShowForm(true);
     setFile(null);
@@ -78,7 +82,7 @@ export default function SubmitJob() {
   const resetForm = () => {
     setEntry('');
     setFile(null);
-    setEmployerUrl('');
+    setEmployer(null);
     setSeekTitle('');
     setSeekCompany('');
     setSearchInstead(false);
@@ -86,11 +90,11 @@ export default function SubmitJob() {
   };
 
   const validationMessage = () => {
-    if (file) return '';
+    if (file) return readEmployerLink(employer).error ?? '';
     if (read.kind === 'empty') return 'Paste a job link or the job ad first.';
     if (read.kind === 'text' && read.text.length < MIN_AD_TEXT) return 'Paste a little more of the job ad so we can check it properly.';
     if (withHints && (!seekTitle.trim() || !seekCompany.trim())) return `Add the job title and employer from the ${blockedSite} ad.`;
-    return '';
+    return readEmployerLink(employer).error ?? '';
   };
 
   const pickFile = async () => {
@@ -118,32 +122,38 @@ export default function SubmitJob() {
   };
 
   const submit = async () => {
+    if (sending.current) return;
     setError('');
     const message = validationMessage();
     if (message) {
       setError(message);
       return;
     }
+    const employerUrl = readEmployerLink(employer).url;
+    const reader = { pathname: '/read-ad' as const, params: { url, ...(employerUrl ? { employer: employerUrl } : {}) } };
     if (!file && blockedSite && !searchInstead) {
-      router.push({ pathname: '/read-ad', params: { url } });
+      router.push(reader);
       return;
     }
+    sending.current = true;
     setLoading(true);
     try {
       const result = file
-        ? await api.evaluateFile(file.uri, file.name, file.mimeType)
+        ? await api.evaluateFile(file.uri, file.name, file.mimeType, employerUrl)
         : read.kind === 'link'
-          ? await api.evaluateUrl(url, withHints ? { job_title: seekTitle.trim(), job_company: seekCompany.trim() } : undefined)
-          : await api.evaluateText(read.kind === 'text' ? read.text : '', employerUrl.trim() || undefined);
+          ? await api.evaluateUrl(url, withHints ? { job_title: seekTitle.trim(), job_company: seekCompany.trim() } : undefined, employerUrl)
+          : await api.evaluateText(read.kind === 'text' ? read.text : '', employerUrl);
       void queryClient.invalidateQueries({ queryKey: ['job', result.job_id] });
       void queryClient.invalidateQueries({ queryKey: ['pipeline'] });
       resetForm();
       router.push(`/job/${result.job_id}`);
     } catch (submitError) {
+      // Someone else is signed in now: this answer isn't for them.
+      if (isStaleLogin(submitError)) return;
       // Checked before the paste fallback: the server sends both, and a phone
       // can read the ad where our server can't.
       if (!file && read.kind === 'link' && isReadOnPhone(submitError)) {
-        router.push({ pathname: '/read-ad', params: { url } });
+        router.push(reader);
         return;
       }
       if (!file && read.kind === 'link' && isFallbackToPaste(submitError)) {
@@ -157,6 +167,7 @@ export default function SubmitJob() {
         setError(submitError instanceof Error ? submitError.message : 'We could not check that job.');
       }
     } finally {
+      sending.current = false;
       setLoading(false);
     }
   };
@@ -238,9 +249,6 @@ export default function SubmitJob() {
               <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>{file ? 'Choose a different file' : 'Upload a file instead'}</Text>
             </Pressable>
           </View>
-          {!file && read.kind === 'text' && (
-            <Field placeholder="Employer job URL to compare (optional)" value={employerUrl} onChangeText={setEmployerUrl} autoCapitalize="none" accessibilityLabel="Employer job URL to compare with the pasted listing" />
-          )}
           {!file && read.kind !== 'empty' && <Detected read={read} blockedSite={blockedSite} colors={colors} />}
           {blockedSite && !file && (
             searchInstead ? (
@@ -258,6 +266,7 @@ export default function SubmitJob() {
               </Pressable>
             )
           )}
+          {(file || read.kind !== 'empty' || employer !== null) && <EmployerLink value={employer} onChange={(value) => { setEmployer(value); setError(''); }} />}
         </View>
 
         <CoachNote workRights={workRights} loaded={profileChecked} colors={colors} />
