@@ -4,60 +4,57 @@ import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { JobGate } from '@/components/JobGate';
 import { StepScreen } from '@/components/StepScreen';
+import { WorkRightsCheck } from '@/components/WorkRightsCheck';
+import { getDocumentUrl } from '@/lib/api';
+import { canMake } from '@/lib/pack';
 import { summariseMatch } from '@/lib/reportSummary';
+import type { MatchRow } from '@/lib/reportSummary';
 import { useColors } from '@/hooks/useColors';
 import { type } from '@/constants/typography';
 
-// Step 3 of 5: where you match. A bar built from the real counts, then the
-// strongest matches, each with the evidence from your CV.
-export default function MatchStep() {
-  const colors = useColors();
+// "Why this score" on one page: work rights, what matches and what doesn't.
+// Something to read if you want to, never a step on the way to the documents.
+export default function WhyThisScore() {
   return (
     <JobGate>
       {(job, id) => {
-        const { strong, counts } = summariseMatch(job.report?.B, job.checks?.rows);
-        const total = counts.strong + counts.partial + counts.missing;
+        const { strong, gaps, counts } = summariseMatch(job.report?.B, job.checks?.rows);
+        const make = canMake(job) && !(getDocumentUrl(job, 'cv') && getDocumentUrl(job, 'cover'));
         return (
           <StepScreen
             eyebrow={[job.title, job.company].filter(Boolean).join(' · ') || 'This job'}
-            title="Where you match"
-            progress={{ step: 3, of: 4 }}
-            primary={{ label: 'Next: where you fall short', onPress: () => router.push(`/job/${id}/gaps`) }}
+            title="Why this score"
+            primary={make ? { label: 'Prepare my application', icon: 'arrow-right', onPress: () => router.push(`/job/${id}/prepare` as never) } : undefined}
             secondary={{ label: 'Read the full report', onPress: () => router.push(`/job/${id}/details`) }}
           >
-            {total > 0 ? (
-              <View style={{ gap: 8 }} accessibilityLabel={`${counts.strong} strong, ${counts.partial} partial, ${counts.missing} missing`}>
-                <View style={{ flexDirection: 'row', gap: 4, height: 14 }}>
-                  {counts.strong > 0 ? <View style={{ flex: counts.strong, borderRadius: 7, backgroundColor: colors.success }} /> : null}
-                  {counts.partial > 0 ? <View style={{ flex: counts.partial, borderRadius: 7, backgroundColor: colors.warning }} /> : null}
-                  {counts.missing > 0 ? <View style={{ flex: counts.missing, borderRadius: 7, backgroundColor: colors.destructive }} /> : null}
-                </View>
-                <Text style={[type.labelCaption, { color: colors.mutedForeground }]}>
-                  {counts.strong} strong · {counts.partial} partial · {counts.missing} missing
-                </Text>
-              </View>
-            ) : null}
-
-            {strong.length > 0 ? (
-              <View style={{ gap: 12, padding: 18, borderRadius: 22, backgroundColor: colors.successSoft }}>
-                {strong.slice(0, 4).map((row, i) => (
-                  <View key={i} style={{ flexDirection: 'row', gap: 12 }}>
-                    <Feather name="check" size={18} color={colors.success} style={{ marginTop: 3 }} />
-                    <Text style={[type.bodyMd, { flex: 1, color: colors.foreground }]}>
-                      <Text style={{ fontFamily: 'PlusJakartaSans_700Bold' }}>{row.requirement}. </Text>
-                      {row.detail}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            ) : (
-              <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>
-                No confirmed matches available here. Check the full report against the ad.
-              </Text>
-            )}
+            <WorkRightsCheck job={job} />
+            <Rows title={`You match ${counts.strong}`} rows={strong} good />
+            <Rows title={`Not clear from your CV: ${gaps.length}`} rows={gaps} />
+            {!strong.length && !gaps.length ? <Empty /> : null}
           </StepScreen>
         );
       }}
     </JobGate>
+  );
+}
+
+function Empty() {
+  const colors = useColors();
+  return <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>The requirements weren’t broken down for this job. The full report has the detail.</Text>;
+}
+
+function Rows({ title, rows, good = false }: { title: string; rows: MatchRow[]; good?: boolean }) {
+  const colors = useColors();
+  if (!rows.length) return null;
+  return (
+    <View style={{ gap: 10, padding: 18, borderRadius: 22, backgroundColor: good ? colors.successSoft : colors.muted }}>
+      <Text accessibilityRole="header" style={[type.titleCard, { color: colors.navy }]}>{title}</Text>
+      {rows.map((row, i) => (
+        <View key={i} style={{ flexDirection: 'row', gap: 10 }}>
+          <Feather name={good ? 'check' : 'minus'} size={18} color={good ? colors.success : colors.mutedForeground} style={{ marginTop: 3 }} />
+          <Text style={[type.bodyMd, { flex: 1, color: colors.foreground }]}>{row.requirement}</Text>
+        </View>
+      ))}
+    </View>
   );
 }

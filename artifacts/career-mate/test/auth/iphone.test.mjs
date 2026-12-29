@@ -26,7 +26,7 @@ describe('the keyboard does not cover what you are typing', () => {
       'react-native': nativeFor(React),
       '@expo/vector-icons': { Feather: 'Feather' },
       moti: { MotiView: 'View' },
-      '@/components/TroziMark': { TroziMark: 'TroziMark' },
+      '@/lib/warningText': run('lib/warningText.ts', {}), '@/components/TroziMark': { TroziMark: 'TroziMark' },
       'react-native-reanimated': anything(),
       'react-native-safe-area-context': safeArea,
       '@/hooks/useColors': { useColors: anyColors },

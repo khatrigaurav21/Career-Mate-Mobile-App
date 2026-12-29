@@ -1,7 +1,7 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import type { CvNotes as Notes } from '@/lib/api';
+import type { AdTerms as Terms, CvNotes as Notes } from '@/lib/api';
 import { useColors } from '@/hooks/useColors';
 import { type } from '@/constants/typography';
 
@@ -24,9 +24,10 @@ export function CvNotes({ notes }: { notes?: Notes | null }) {
       ? section.items.filter(item => typeof item === 'string').map(item => item.trim()).filter(Boolean)
       : [],
   })).filter(section => section.items.length > 0);
-  if (sections.length === 0) return null;
+  if (sections.length === 0 && !notes.ad_terms) return null;
   return (
     <View style={{ gap: 10 }}>
+      <AdTerms terms={notes.ad_terms} />
       {sections.map((s) => (
         <View key={s.title} style={{ gap: 8, padding: 14, borderRadius: 16, backgroundColor: s.bg }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -36,6 +37,23 @@ export function CvNotes({ notes }: { notes?: Notes | null }) {
           {s.items.map((item, i) => <Text key={i} style={[type.bodyMd, { color: colors.foreground }]}>{item}</Text>)}
         </View>
       ))}
+    </View>
+  );
+}
+
+/** Which of the employer's search words the CV now uses, and which it can't. */
+export function AdTerms({ terms }: { terms?: Terms | null }) {
+  const colors = useColors();
+  const list = (value: unknown) => (Array.isArray(value) ? value.filter((t): t is string => typeof t === 'string') : []);
+  const used = list(terms?.used);
+  const missing = list(terms?.missing);
+  const total = used.length + missing.length + list(terms?.unused).length;
+  if (!total) return null;
+  return (
+    <View style={{ gap: 6, padding: 14, borderRadius: 16, backgroundColor: colors.muted }}>
+      <Text style={[type.titleCard, { color: colors.navy }]}>Uses {used.length} of {total} key terms from the ad</Text>
+      {used.length ? <Text style={[type.bodyMd, { color: colors.foreground }]}>{used.join(', ')}</Text> : null}
+      {missing.length ? <Text style={[type.bodyMd, { color: colors.mutedForeground }]}>Left out, because your profile doesn’t show them: {missing.join(', ')}</Text> : null}
     </View>
   );
 }
